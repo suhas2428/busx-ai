@@ -28,19 +28,22 @@ let downUntil = 0;
 export const whisperReady = () => Boolean(env().AI_GATEWAY_API_KEY || process.env.VERCEL) && Date.now() > downUntil;
 
 const REFUSED = /returned 40[123]\b/;
-let asked = 0;
-/** One server learning that the account is refused is enough: the others read it from the health record. */
-async function refusedElsewhere(): Promise<boolean> {
-  if (Date.now() - asked < 30_000) return false;
+let asked = 0, asking: Promise<boolean> | null = null;
+/** One server learning that the account is refused is enough: the others read it from the health record. It holds until a recheck succeeds. */
+function refusedElsewhere(): Promise<boolean> {
+  if (asking && Date.now() - asked < 30_000) return asking;
   asked = Date.now();
-  const bad = await db.serviceHealth.findMany({ where: { service: { startsWith: "voice-" }, ok: false, checkedAt: { gt: new Date(Date.now() - 6e5) } } }).catch(() => []);
-  if (bad.some((s) => REFUSED.test(s.lastError ?? ""))) downUntil = Date.now() + 12e4;
-  return Date.now() < downUntil;
+  return (asking = (async () => {
+    const bad = await db.serviceHealth.findMany({ where: { service: { startsWith: "voice-" }, ok: false } }).catch(() => []);
+    if (!bad.some((s) => REFUSED.test(s.lastError ?? ""))) return false;
+    downUntil = Date.now() + 12e4;
+    return true;
+  })());
 }
 
 async function call(kind: "transcription" | "speech", model: string, body: object, timeoutMs: number): Promise<Record<string, unknown>> {
   const token = env().AI_GATEWAY_API_KEY ?? (await getVercelOidcToken().catch(() => null));
-  if (!token) { downUntil = Date.now() + 6e5; throw unavailable("Speech"); }
+  if (!token) { downUntil = Date.now() + 12e4; throw unavailable("Speech"); }
   try {
     return (await tracked(`voice-${model.split("/")[1]}`, () => fetchJson(`${GATEWAY}/${kind}-model`, {
       method: "POST", timeoutMs, body: JSON.stringify(body),
@@ -48,7 +51,7 @@ async function call(kind: "transcription" | "speech", model: string, body: objec
     }))) as Record<string, unknown>;
   } catch (e) {
     // Not signed in, no credit left, or not allowed. Trying again at once would not help.
-    if (REFUSED.test(String(e))) { downUntil = Date.now() + 6e5; log.warn("voice.gateway_refused", { error: e }); }
+    if (REFUSED.test(String(e))) { downUntil = Date.now() + 12e4; asking = null; log.warn("voice.gateway_refused", { error: e }); }
     throw e;
   }
 }
@@ -90,6 +93,14 @@ export async function say(text: string, lang: LanguageCode, gender: "male" | "fe
   const r = await call("speech", model, { text, voice: VOICE[gender], language: language(lang).locale, instructions: MANNER, outputFormat: "wav" }, 20_000);
   if (typeof r.audio !== "string" || !r.audio) throw new Error("The voice returned no audio");
   return { audioBase64: r.audio, mime: "audio/wav" };
+}
+
+/** Clears a refusal that is over, such as once the account has credit again. */
+export async function restored() { downUntil = 0; asking = null; await db.serviceHealth.deleteMany({ where: { service: { startsWith: "voice-" }, ok: false } }); }
+/** Tries a refused service with one short word, so passengers never have to be the ones who find out. */
+export async function recheck(): Promise<void> {
+  const refused = await db.serviceHealth.count({ where: { service: { startsWith: "voice-" }, ok: false, lastError: { contains: "returned 40" } } });
+  if (refused) await say("Yes.", "en", "female").then(restored, () => undefined);
 }
 
 export const whisper: SpeechProvider = {

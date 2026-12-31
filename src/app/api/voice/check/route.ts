@@ -1,7 +1,7 @@
 import { LANGUAGES } from "@/domain/languages";
 import { PHRASES } from "@/conversation/phrases";
 import { rateLimit, route } from "@/lib/http";
-import { say, TTS_MODELS, whisper } from "@/server/voice/whisper";
+import { restored, say, TTS_MODELS, whisper } from "@/server/voice/whisper";
 
 export const maxDuration = 60;
 const seen = new Map<string, { at: number; result: object }>();
@@ -19,8 +19,9 @@ export const GET = route({ access: "public", limit: 12 }, async ({ req }) => {
     catch (e) { return { model, ms: Date.now() - t, failed: /returned (\d+)/.exec(String(e))?.[1] ?? "no answer" }; }
   }));
   const audio = voices.find((v) => "audio" in v && v.audio)?.audio, t = Date.now();
+  if (audio) await restored();
   const heard = audio ? await whisper.transcribe(audio, lang).catch(() => null) : null;
   const result = { language: lang, said: text, heard, listenMs: Date.now() - t, voices: voices.map((v) => ({ ...v, audio: undefined })) };
-  seen.set(lang, { at: Date.now(), result });
+  if (heard) seen.set(lang, { at: Date.now(), result });
   return result;
 });

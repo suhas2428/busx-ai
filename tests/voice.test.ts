@@ -164,6 +164,12 @@ describe("Whisper", () => {
     answer({ "openai/whisper-1": () => reply({}, 402), "openai/gpt-transcribe": () => reply({}, 402) });
     await expect(w.whisper.transcribe("UklGRg==", "en")).rejects.toMatchObject({ status: 503 });
     expect(await w.whisper.supports("asr", "ta")).toBe(false);
+    await vi.waitFor(async () => expect(await db.serviceHealth.count({ where: { service: "voice-whisper-1", ok: false } })).toBe(1));
+    // Another server knows at once, for every language it is asked about.
+    vi.resetModules(); const other = await import("@/server/voice/whisper");
+    expect(await Promise.all((["en", "ta", "hi"] as const).map((l) => other.whisper.supports("asr", l)))).toEqual([false, false, false]);
+    answer({ "google/gemini-3.8-flash-lite-tts": () => reply({ audio: "UklGRg==" }) });
+    await other.recheck(); expect(await other.whisper.supports("asr", "ta")).toBe(true);
   });
   it("speaks in the right language, and keeps only sentences that hold nothing personal", async () => {
     answer({ "google/gemini-3.8-flash-lite-tts": () => reply({ audio: "UklGRg==" }) });
