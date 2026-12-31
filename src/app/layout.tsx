@@ -18,7 +18,7 @@ import { cookies } from "next/headers";
 import type { CSSProperties } from "react";
 import { JourneyProvider } from "@/components/providers/journey";
 import { PrefsProvider } from "@/components/providers/prefs";
-import { Announcer, MicConsent } from "@/components/voice/Conversation";
+import { Announcer } from "@/components/voice/Conversation";
 import { PREFS_COOKIE, readPrefs } from "@/lib/prefs";
 import { currentUser } from "@/lib/auth";
 import { savedPreferences } from "@/server/account";
@@ -39,7 +39,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
   return (
     <html lang="en" data-theme={prefs.theme} data-motion={prefs.reducedMotion ? "reduced" : "full"} style={{ "--scale": prefs.textScale } as CSSProperties}>
       <body>
-        <PrefsProvider initial={prefs} initialSynced={Boolean(saved?.preferences)}><JourneyProvider>{children}<Announcer /><MicConsent /></JourneyProvider></PrefsProvider>
+        <PrefsProvider initial={prefs} initialSynced={Boolean(saved?.preferences)}><JourneyProvider>{children}<Announcer /></JourneyProvider></PrefsProvider>
       </body>
     </html>
   );

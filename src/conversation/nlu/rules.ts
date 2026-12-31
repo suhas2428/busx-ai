@@ -85,6 +85,11 @@ function parseBus(t: string, lex: Lexicon | null): Pick<Nlu, "busType" | "busBas
 const INTENTS: [Intent, RegExp][] = [
   ["restart", /start (?:over|again|afresh)|\breset\b|begin again/],
   ["repeat", /\brepeat\b|say (?:that|it) again|\bpardon\b|come again|one more time/],
+  ["pause", /\b(?:stop|quit) (?:listening|talking|speaking)\b|^(?:please )?(?:stop|pause|be quiet|quiet|go to sleep)(?: please)?$/],
+  ["back", /\bgo back\b|\bprevious (?:question|step)\b|^(?:back|undo)$|\bundo that\b/],
+  ["where", /\bwhere (?:am i|are we)\b|\bwhat (?:have i|did i|do you have|have you got)\b|\bso far\b/],
+  ["slower", /\b(?:speak|talk|read|go|say it|more) (?:more )?slow(?:er|ly)?\b|^(?:slower|slow|slow down|too fast)$|\bslow down\b/],
+  ["faster", /\b(?:speak|talk|read|go|say it) (?:more )?(?:faster|quickly)\b|^(?:faster|speed up|too slow)$/],
   ["cancel", /\bcancel(?!lation (?:policy|charge))/],
   ["trips", /(?:my|show|previous|past) (?:previous |past |all )?(?:bookings?|trips?)\b/],
   ["policy", /(?:cancellation|refund) (?:policy|charge)/],
@@ -115,6 +120,14 @@ export function parseSeat(t: string): string | undefined {
   return seat ? `${+seat[1]}${seat[2].toUpperCase()}` : undefined;
 }
 
+/** Number words as recognisers misspell them, and as people mix them into English: "to", "for", "do", "teen". Only used when a number was asked for. */
+const SOUNDS: Record<string, string> = { won: "1", wan: "1", ek: "1", to: "2", too: "2", tu: "2", do: "2", tree: "3", free: "3", teen: "3", for: "4", fore: "4", char: "4", chaar: "4", paanch: "5", panch: "5", sex: "6", sicks: "6", ate: "8" };
+export function soundsLikeNumber(text: string): string {
+  const w = normalise(text).split(" ");
+  const at = w.length === 1 ? 0 : w.length <= 4 && /^(?:option|number|bus|the)$/.test(w[w.length - 2]) ? w.length - 1 : -1;
+  return at >= 0 && SOUNDS[w[at]] ? [...w.slice(0, at), SOUNDS[w[at]]].join(" ") : text;
+}
+
 /** Offline understanding for the ten built-in languages. No text leaves the server. */
 export function parseRules({ text, lang, step, today }: NluInput): Nlu {
   const t = normalise(text);
@@ -123,14 +136,15 @@ export function parseRules({ text, lang, step, today }: NluInput): Nlu {
   const r: Nlu = {};
   if (!t) return r;
 
-  const no = /^(?:no|nope|nah|not?)\b(?! *ac)|\b(?:wrong|incorrect|not correct|don'?t)\b|\b(?:nothing|none)\b/.test(t) || (lex !== null && any(t, lex.no));
-  const yes = /\b(?:yes|yeah|yep|yup|ok|okay|sure|correct|right|confirm|proceed|go ahead|fine|please do)\b/.test(t) || (lex !== null && any(t, lex.yes));
+  const no = /^(?:no|nope|nah|not?)\b(?! *ac)|^know$|\b(?:nahi|nahin|nehi|illa|illai|vendam|vaddu|kaadu|beda)\b|\b(?:wrong|incorrect|not correct|don'?t)\b|\b(?:nothing|none)\b/.test(t) || (lex !== null && any(t, lex.no));
+  const yes = /\b(?:yes|yess|yas|yeah|yea|ya|yep|yup|haan|haanji|hanji|aama|aamam|avunu|howdu|ok|okay|sure|correct|right|confirm|proceed|go ahead|fine|please do)\b/.test(t) || (lex !== null && any(t, lex.yes));
   if (no) r.no = true; else if (yes) r.yes = true;
 
   r.intent = INTENTS.find(([, re]) => re.test(t))?.[0];
   if (lex) {
-    const own: [Intent, string][] = [["restart", "startOver"], ["repeat", "repeat"], ["trips", "trips"], ["pay", "payNow"], ["cheaper", "cheaper"], ["more", "more"], ["help", "helpWord"], ["change", "change"]];
+    const own: [Intent, string][] = [["restart", "startOver"], ["repeat", "repeat"], ["back", "goBack"], ["slower", "slower"], ["faster", "faster"], ["where", "whereAmI"], ["pause", "stopWord"], ["trips", "trips"], ["pay", "payNow"], ["cheaper", "cheaper"], ["more", "more"], ["help", "helpWord"], ["change", "change"]];
     r.intent ??= any(t, lex.cancel) ? "cancel" : own.find(([, k]) => L(k))?.[0];
+    if (step === "PAYMENT" && any(t, lex.pay)) r.intent ??= "pay";
   }
   if (step === "LANGUAGE" || /\b(?:speak|talk|language|switch)\b|\b(?:continue|change|reply|answer) (?:in|to)\b(?!.*nadu)/.test(t) || (step !== "PASSENGER" && t.split(" ").length <= 2 && languageFromText(t) !== null)) r.language = languageFromText(t) ?? undefined;
 
@@ -165,6 +179,7 @@ export function parseRules({ text, lang, step, today }: NluInput): Nlu {
   else if (/\b(?:just me|only me|myself|alone|solo)\b/.test(t)) r.count = 1;
   r.number = ordinal(t, lex) ?? (/\blast\b/.test(t) ? -1 : parseNumber(/\b(?:the|this|that)\b.* one$/.test(t) ? t.slice(0, -4) : t, lex));
 
+  if (/\bany(?:thing| ?one)?\b|\bwhichever\b|\bwhatever\b|\byou (?:choose|pick|decide)\b|\bbest\b/.test(t) || (lex && any(t, lex.any))) r.anything = true;
   const p: NonNullable<Nlu["prefs"]> = {};
   const budget = t.replace(/(\d),(\d)/g, "$1$2").match(/(?:under|below|less than|within|budget|max(?:imum)?|up to)\D{0,14}(\d{3,5})/) ?? t.match(/(?:₹|rs\.?|rupees)\s*(\d{3,5})|(\d{3,5})\s*(?:rs|rupees|रुपये|ரூபாய்|రూపాయలు|ರೂಪಾಯಿ|രൂപ|টাকা|રૂપિયા|ਰੁਪਏ)/);
   if (budget) p.maxFarePaise = +(budget[1] ?? budget[2]) * 100;
@@ -187,6 +202,6 @@ export function parseRules({ text, lang, step, today }: NluInput): Nlu {
   if (/blind|vision|visual|see\b|sight/.test(t)) help.push("visual");
   if (/deaf|hearing|hear\b/.test(t)) help.push("hearing");
   if (help.length) r.assistance = help;
-  r.field = (["name", "age", "phone", "gender"] as const).find((f) => new RegExp(f === "phone" ? "phone|mobile|number" : `\\b${f}\\b`).test(t));
+  r.field = (["name", "age", "phone", "gender"] as const).find((f) => (f !== "gender" && L(`${f}Word`)) || new RegExp(f === "phone" ? "phone|mobile|number" : `\\b${f}\\b`).test(t));
   return r;
 }

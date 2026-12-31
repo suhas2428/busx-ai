@@ -13,6 +13,12 @@ export class MicrophoneController {
     try { return (await navigator.permissions.query({ name: "microphone" as PermissionName })).state; } catch { return "unknown"; }
   }
 
+  /** Shows the browser's own permission question, then lets go of the microphone at once. */
+  static async ask(): Promise<MicError | null> {
+    const m = new MicrophoneController();
+    try { await m.open(); return null; } catch (e) { return (e as { mic?: MicError }).mic ?? "busy"; } finally { m.close(); }
+  }
+
   async open() {
     if (this.stream) return;
     if (!MicrophoneController.supported()) throw Object.assign(new Error("No microphone support"), { mic: "unsupported" as MicError });

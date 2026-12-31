@@ -48,13 +48,15 @@ export interface BookingContext {
   summaryConfirmed: boolean;
   completed: boolean;
   pending: Pending | null;
+  /** Answers in a row that did not help. After the first, the choices are read out. */
+  misses: number;
 }
 
 export const newContext = (language: LanguageCode = "en", languageSet = false): BookingContext => ({
   language, languageSet, started: false, source: null, destination: null, routeConfirmed: false, travelDate: null, dateConfirmed: false, departureTimeRange: null,
   passengerCount: null, busType: null, preferences: {}, prefsAsked: false, order: [], searched: false, shown: 0, sort: "departure", selectedBusId: null, bookingId: null,
   boardingPoint: null, droppingPoint: null, pointsConfirmed: false, selectedSeats: [], seatsHeld: false, passengers: [], passengersConfirmed: 0, assistanceAsked: false,
-  summaryConfirmed: false, completed: false, pending: null,
+  summaryConfirmed: false, completed: false, pending: null, misses: 0,
 });
 
 export type PassengerField = "name" | "age" | "gender" | "phone" | "idProof";
@@ -109,7 +111,7 @@ const Prefs = z.object({ maxFarePaise: z.number().int().positive().optional(), w
 
 /** Speech, typing and every on-screen control arrive as one of these. */
 export const ActionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("text"), text: z.string().trim().min(1).max(500), confidence: z.number().min(0).max(1).optional() }),
+  z.object({ type: z.literal("text"), text: z.string().trim().min(1).max(500), confidence: z.number().min(0).max(1).optional(), /** Other things the recogniser may have heard, best first. */ guesses: z.array(z.string().max(500)).max(5).optional(), spoken: z.boolean().default(false) }),
   z.object({ type: z.literal("setLanguage"), code: z.enum(LANGUAGE_CODES) }),
   z.object({
     type: z.literal("search"), source: z.string(), destination: z.string(), date: z.iso.date(), time: TimeLabelEnum.default("any"),
@@ -117,7 +119,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("answer"), yes: z.boolean() }),
   z.object({ type: z.literal("pick"), what: z.enum(["source", "destination", "time", "passengers", "busType", "date", "base", "ac"]), value: z.string().max(40) }),
-  z.object({ type: z.literal("command"), name: z.enum(["book", "repeat", "help", "restart", "more", "trips", "refresh", "skip", "pay"]) }),
+  z.object({ type: z.literal("command"), name: z.enum(["book", "repeat", "help", "restart", "more", "trips", "refresh", "skip", "pay", "back", "slower", "faster", "where", "pause"]) }),
   z.object({ type: z.literal("sort"), by: z.enum(["departure", "price", "duration"]) }),
   z.object({ type: z.literal("filter"), time: TimeLabelEnum.optional(), busType: z.enum([...BUS_TYPES, "ANY"]).optional(), preferences: Prefs.optional() }),
   z.object({ type: z.literal("selectTrip"), tripId: z.string().max(200) }),
@@ -141,6 +143,10 @@ export interface Reply {
   chips: Chip[];
   step: Step;
   /** Something the browser should do next. */
-  effect?: "openTrips" | "openTicket" | "openCheckout";
+  effect?: "openTrips" | "openTicket" | "openCheckout" | "slower" | "faster" | "pause";
+  /** The kind of answer wanted, so that a phone number given in pieces is heard to the end. */
+  expect?: "digits" | "name";
+  /** The guess that was used, when it was not the recogniser's first. */
+  heard?: string;
 }
 export type { Trip };

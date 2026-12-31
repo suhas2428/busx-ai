@@ -3,25 +3,46 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Accessibility, Mic } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Logo } from "@/components/brand/Logo";
 import { useJourney } from "@/components/providers/journey";
 import { usePrefs } from "@/components/providers/prefs";
 import { AccessibilityOptions } from "@/components/settings/AccessibilityOptions";
 import { Button, LinkButton } from "@/components/ui";
+import { VoicePrivacy } from "@/components/voice/Conversation";
 import { VoiceLine } from "@/components/voice/VoiceLine";
 import { LANGUAGES } from "@/domain/languages";
 import { Intro } from "./Intro";
 
+let arrived = false;
 export function Welcome({ demo }: { demo: boolean }) {
   const { prefs, set } = usePrefs();
-  const { open } = useJourney();
+  const { start: talk, saying } = useJourney();
   const router = useRouter();
   // Shown once per device, and never to someone who asked for less motion.
   const [intro, setIntro] = useState(!prefs.introSeen && !prefs.reducedMotion);
   const done = useCallback(() => { setIntro(false); set({ introSeen: true }); }, [set]);
-  // The press itself lets the browser play the greeting.
-  const start = () => { set({ introSeen: true }); router.push("/assistant"); void open({ greet: true }); };
+  // The press itself lets the browser play the voice.
+  const start = useCallback(() => { set({ introSeen: true }); void talk(); router.push("/assistant"); }, [set, talk, router]);
+
+  // The whole page is the start button, because someone who cannot see it should not have to look for one.
+  const spoken = !prefs.textOnly && !prefs.screenReader;
+  useEffect(() => {
+    if (!spoken) return;
+    const free = (e: Event) => !(e.target as Element | null)?.closest?.("a,button,input,select,textarea,label,summary,dialog");
+    const click = (e: MouseEvent) => { if (free(e) && !getSelection()?.toString()) { e.stopPropagation(); start(); } };
+    const key = (e: KeyboardEvent) => { if ((e.key === " " || e.key === "Enter") && free(e)) { e.preventDefault(); e.stopPropagation(); start(); } };
+    addEventListener("click", click, true); addEventListener("keydown", key, true);
+    return () => { removeEventListener("click", click, true); removeEventListener("keydown", key, true); };
+  }, [spoken, start]);
+  // A passenger who has talked with BUSX AI before is taken straight to the conversation when they arrive, not each time they come back to this page.
+  useEffect(() => {
+    if (arrived || !spoken || !prefs.voiceStarted || !prefs.handsFree) { arrived = true; return; }
+    arrived = true;
+    start();
+    // Only the way the page was first opened matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <>
@@ -33,11 +54,13 @@ export function Welcome({ demo }: { demo: boolean }) {
             <h1 className="max-w-[16ch] text-[clamp(2.4rem,1.5rem+4.6vw,4.75rem)] leading-[1.02] [font-stretch:80%]">Your Journey Begins With Your Voice.</h1>
             <p className="mt-5 max-w-[46ch] text-[1.2rem] text-soft">Book your bus ticket through a simple conversation. No complicated forms. No unnecessary steps.</p>
           </div>
+          {spoken && <p className="max-w-[46ch] text-[1.25rem] font-semibold">{saying ?? "Touch anywhere on this page, or press the space bar. The assistant speaks, then listens."}</p>}
           <Marquee />
           <div className="flex flex-col gap-3 sm:flex-row">
-            <Button big onClick={start}><Mic className="size-6" aria-hidden />Start My Journey</Button>
+            <Button big onClick={start} className="sm:min-w-80"><Mic className="size-6" aria-hidden />Start My Journey</Button>
             <LinkButton big look="secondary" href="/search">Explore Without Voice</LinkButton>
           </div>
+          {spoken && <VoicePrivacy className="max-w-[70ch]" />}
           <details className="card max-w-3xl px-5 [&[open]]:pb-5">
             <summary className="flex min-h-14 items-center gap-3 font-semibold"><Accessibility className="size-6 text-accent-ink" aria-hidden />Accessibility options</summary>
             <div className="pt-2"><AccessibilityOptions /></div>

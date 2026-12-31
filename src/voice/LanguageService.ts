@@ -9,6 +9,7 @@ interface ServerLanguage { code: LanguageCode; listen: boolean; speak: boolean; 
 export class LanguageService {
   private server: Map<LanguageCode, ServerLanguage> | null = null;
   provider: string | null = null;
+  private mute = new Set<LanguageCode>();
 
   async load() {
     if (this.server) return;
@@ -31,7 +32,13 @@ export class LanguageService {
   }
   speak(code: LanguageCode): Engine {
     if (this.server?.get(code)?.speak) return "server";
-    return this.voices(code).length ? "browser" : null;
+    if (typeof speechSynthesis === "undefined" || this.mute.has(code)) return null;
+    // Phones often list no voices until something is spoken, yet still speak when given only a language.
+    return this.voices(code).length || !speechSynthesis.getVoices().length ? "browser" : null;
   }
+  /** Remembers that a language could not be spoken, so replies are shown and read by a screen reader instead. */
+  silent(code: LanguageCode) { this.mute.add(code); }
+  /** New voices have arrived: everything is worth trying again. */
+  refresh() { this.mute.clear(); }
   phrases(code: LanguageCode) { return this.server?.get(code)?.phrases ?? (language(code).builtIn ? "built-in" : "english-only"); }
 }

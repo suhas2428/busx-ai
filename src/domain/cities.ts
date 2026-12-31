@@ -108,14 +108,25 @@ function distance(a: string, b: string): number {
 
 /** A likely misheard Latin-script city. Always confirmed with the passenger, never applied directly. */
 export function guessCity(text: string): string | null {
-  const words = norm(text).match(/[a-z]{5,}/g) ?? [];
+  const all = norm(text).match(/[a-z]+/g) ?? [], words = all.filter((w) => w.length >= 5);
   let best: { id: string; d: number } | null = null;
   for (const w of words) for (const c of CITIES) for (const n of [c.name, ...c.aliases]) {
     if (n.length < 5) continue;
     const d = distance(w, norm(n));
     if (d <= Math.max(1, Math.floor(n.length / 4)) && (!best || d < best.d)) best = { id: c.id, d };
   }
-  return best?.id ?? null;
+  if (best) return best.id;
+  // Recognisers split unfamiliar names into English words, such as "my sore" or "coach in". Compare how they sound instead.
+  for (let n = 1; n <= 3; n++) for (let i = 0; i + n <= all.length; i++) {
+    const heard = sound(all.slice(i, i + n).join(""));
+    if (heard.length < 3) continue;
+    for (const c of CITIES) for (const name of [c.name, ...c.aliases]) { const s = sound(norm(name)); const d = heard === s ? 0 : s.length > 4 && distance(heard, s) === 1 ? 1 : 9; if (d < 9 && (!best || d < (best as { d: number }).d)) best = { id: c.id, d }; }
+  }
+  return (best as { id: string } | null)?.id ?? null;
+}
+/** The consonants of a name, with the pairs that Indian and English spelling mix up made equal. */
+function sound(s: string): string {
+  return s.replace(/[^a-z]/g, "").replace(/ph/g, "f").replace(/sh|ch|tch/g, "C").replace(/th/g, "t").replace(/dh/g, "d").replace(/([bgkj])h/g, "$1").replace(/ck|c|q/g, "k").replace(/[wv]/g, "v").replace(/z/g, "s").replace(/(?!^)[aeiouyh]/g, "").replace(/(.)\1+/g, "$1");
 }
 
 export function searchCities(query: string): City[] {

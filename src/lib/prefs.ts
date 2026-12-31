@@ -10,10 +10,14 @@ export const PrefsSchema = z.object({
   /** The passenger's own screen reader speaks, so the assistant's voice stays quiet. */
   screenReader: z.boolean().catch(false),
   textOnly: z.boolean().catch(false),
-  /** Listen again after each reply, once the microphone has been allowed. */
+  /** Listen by itself after each reply, once the microphone has been allowed. */
   handsFree: z.boolean().catch(true),
   speechRate: z.number().min(0.5).max(2).catch(1),
   voiceGender: z.enum(["male", "female"]).catch("female"),
+  /** A particular device voice, chosen in settings. Empty means the clearest one found. */
+  voiceName: z.string().max(120).catch(""),
+  /** The passenger has started a spoken conversation on this device before, and allowed the microphone. */
+  voiceStarted: z.boolean().catch(false),
   introSeen: z.boolean().catch(false),
 });
 export type Prefs = z.infer<typeof PrefsSchema>;

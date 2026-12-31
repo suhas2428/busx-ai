@@ -61,6 +61,9 @@ POST /api/voice/conversation ─► conversation engine ─► booking service �
         └── reply + screen state                                              └► messages
 ```
 
+- **Hands-free from the first touch.** Browsers allow no sound or microphone until the page is touched once and the microphone is allowed. After that the assistant speaks, plays a tone and listens on every booking screen, through silence and lost connections, until it hears "stop listening". On later visits it starts by itself where the browser permits.
+- **Heard twice before it is refused.** The recogniser's other guesses are checked against the question that was asked, and anything unusable is repeated back with the choices.
+- **Only "pay now" pays.** Said aloud after hearing the total. "Yes", typed words and reloads never start a payment.
 - **One engine for every input.** Voice, text and buttons send the same actions, so any screen can continue any conversation.
 - **The language model only interprets words.** It returns a structured guess, which is validated. It cannot hold seats, pay or cancel.
 - **Paying takes a press.** Saying "pay now" only moves focus to the Pay button.

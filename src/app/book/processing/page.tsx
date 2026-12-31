@@ -11,10 +11,18 @@ const DONE_AT: Record<string, number> = { PAYMENT_VERIFIED: 1, PROVIDER_CONFIRMA
 
 /** Shows only what the server has verified. The browser's own payment result is never treated as proof. */
 export default function Page() {
-  const { paid, setPaid, act, journey, open } = useJourney(), router = useRouter();
+  const { paid, setPaid, act, tell, journey, open } = useJourney(), router = useRouter();
   const [status, setStatus] = useState(""), [problem, setProblem] = useState(""), [slow, setSlow] = useState(false), [id, setId] = useState<string | null>(null);
   const started = useRef(false);
   const [round, setRound] = useState(0);
+  // Said aloud as well, so nobody is left wondering during the wait or after a failure.
+  const told = useRef("");
+  useEffect(() => {
+    const what = problem || (slow ? "slow" : "confirming");
+    if (told.current === what) return;
+    told.current = what;
+    if (problem) void tell("", problem); else if (slow) void tell("", "This is taking longer than usual. I am still checking with the operator. If they cannot confirm your seat, your payment is returned in full.", false); else void tell("confirming", undefined, false);
+  }, [problem, slow, tell]);
 
   useEffect(() => { if (!journey && !paid()) void open(); }, [journey, open, paid]);
   useEffect(() => {

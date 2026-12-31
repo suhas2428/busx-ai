@@ -146,7 +146,7 @@ describe("booking by conversation", () => {
   it("does not act on speech it barely heard", async () => {
     const { act, say } = await talk();
     await say("English", "book a bus");
-    const r = await act({ type: "text", text: "Chennai", confidence: 0.2 }); expect(r.context.source).toBeNull(); expect(r.reply.text).toMatch(/didn't understand/);
+    const r = await act({ type: "text", text: "Chennai", confidence: 0.2 }); expect(r.context.source).toBeNull(); expect(r.reply.text).toBe("Did you mean Chennai?");
   });
   it("refuses dates in the past or too far away", async () => {
     const { say } = await talk();

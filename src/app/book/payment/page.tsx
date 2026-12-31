@@ -17,36 +17,46 @@ interface Order { orderId: string; amountPaise: number; isDemo: boolean; referen
 export default function Page() { return <StepGate steps={["PAYMENT"]}>{(j) => <Pay j={j} />}</StepGate>; }
 
 function Pay({ j }: { j: Journey }) {
-  const { setPaid, quiet, act, busy: talking } = useJourney(), router = useRouter(), b = j.view.booking!;
+  const { setPaid, quiet, act, tell, takeApproval, busy: talking } = useJourney(), router = useRouter(), b = j.view.booking!;
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [demo, setDemo] = useState<Order | null>(null);
   const pay = useRef<HTMLButtonElement>(null), panel = useRef<HTMLHeadingElement>(null);
-  // Saying "pay now" brings the passenger to this button. They press it themselves.
+  // Typing "pay now" brings the passenger to this button, and they press it themselves.
   useEffect(() => { if (j.reply.effect === "openCheckout") pay.current?.focus(); }, [j]);
   useEffect(() => { if (demo) panel.current?.focus(); }, [demo]);
 
   const waiting = ["PAYMENT_VERIFIED", "PROVIDER_CONFIRMATION_PENDING", "RECONCILIATION_REQUIRED"].includes(b.status), open = ["PASSENGER_DETAILS_COMPLETED", "PAYMENT_PENDING"].includes(b.status);
+  // "Pay now", said aloud after hearing the total, is the passenger's own approval. It counts once: a reload or a return to this page never pays.
+  useEffect(() => {
+    if (j.reply.effect !== "openCheckout" || !takeApproval()) return;
+    if (open) void begin(true); else void tell("", j.reply.text);
+    // Only a new reply can carry an approval.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [j]);
   if (waiting) return <div className="card max-w-xl p-6"><h1>Your payment is received</h1><p className="mt-2 text-soft">We are waiting for the bus operator to confirm.</p><LinkButton className="mt-5" href="/book/processing">See progress</LinkButton></div>;
   if (!open) return <div className="card max-w-xl p-6"><h1>This booking has closed</h1><p className="mt-2 text-soft">{b.refunds.length ? "Your payment is being returned in full." : "Nothing was charged."} You can start a new booking.</p><Button className="mt-5" busy={talking} onClick={() => void act({ type: "command", name: "restart" })}>Start a new booking</Button></div>;
 
-  async function begin() {
+  async function begin(aloud = false) {
     quiet(); setBusy(true); setProblem("");
     try {
       const o = await api<Order>("/api/payments/order", { body: { bookingId: b.id, approved: true } });
+      // The spoken "pay now" already approved this amount. No money moves in a demo, so there is nothing more to ask.
+      if (o.isDemo && aloud) { await finishDemo(true, o); return; }
       if (o.isDemo) { setDemo(o); setBusy(false); return; }
       const r = await checkout({ keyId: o.keyId!, orderId: o.orderId, amountPaise: o.amountPaise, reference: o.reference, name: b.passengers[0]?.name, phone: b.passengers[0]?.phone, email: b.passengers[0]?.email });
       if (r.state === "paid") { setPaid({ bookingId: b.id, orderId: r.orderId, paymentId: r.paymentId, signature: r.signature }); router.push("/book/processing"); return; }
-      if (r.state === "failed") { await api("/api/payments/failure", { body: { orderId: o.orderId, reason: r.reason } }).catch(() => undefined); setProblem(`${r.reason} Your seats are still held, so you can try again.`); }
-      else setProblem("You closed the payment window. Nothing was charged, and your seats are still held.");
-    } catch (e) { setProblem((e as Error).message === "checkout blocked" ? "The payment window could not load. Check your connection or ad blocker, then try again. Nothing was charged." : messageOf(e)); }
+      if (r.state === "failed") { await api("/api/payments/failure", { body: { orderId: o.orderId, reason: r.reason } }).catch(() => undefined); setProblem(`${r.reason} Your seats are still held, so you can try again.`); void tell("payFailed"); }
+      else { setProblem("You closed the payment window. Nothing was charged, and your seats are still held."); void tell("payFailed"); }
+    } catch (e) { const why = (e as Error).message === "checkout blocked" ? "The payment window could not load. Check your connection or ad blocker, then try again. Nothing was charged." : messageOf(e); setProblem(why); void tell("", why); }
     setBusy(false);
   }
-  async function finishDemo(ok: boolean) {
+  async function finishDemo(ok: boolean, order = demo!) {
     setBusy(true);
     try {
-      if (ok) { const r = await api<{ orderId: string; paymentId: string; signature: string }>("/api/payments/demo", { body: { orderId: demo!.orderId } }); setPaid({ bookingId: b.id, ...r }); router.push("/book/processing"); return; }
-      await api("/api/payments/failure", { body: { orderId: demo!.orderId, reason: "Demo: payment declined" } });
+      if (ok) { const r = await api<{ orderId: string; paymentId: string; signature: string }>("/api/payments/demo", { body: { orderId: order.orderId } }); setPaid({ bookingId: b.id, ...r }); router.push("/book/processing"); return; }
+      await api("/api/payments/failure", { body: { orderId: order.orderId, reason: "Demo: payment declined" } });
       setProblem("The demo payment was declined. Nothing was charged. Your seats are still held, so you can try again.");
-    } catch (e) { setProblem(messageOf(e)); }
+      void tell("payFailed");
+    } catch (e) { setProblem(messageOf(e)); void tell("", messageOf(e)); }
     setDemo(null); setBusy(false);
   }
   return (

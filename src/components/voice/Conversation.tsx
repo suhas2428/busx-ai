@@ -45,7 +45,7 @@ export function TypeBox({ autoFocus }: { autoFocus?: boolean }) {
   useEffect(() => { if (draft !== null) input.current?.focus(); }, [draft]);
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (!text.trim() || busy) return; void say(text); setText(""); }} className="w-full">
-      {draft !== null && <p role="status" className="mb-2 font-medium text-warn-ink">I wasn't sure about this. Fix it if needed, then send it.</p>}
+      {draft !== null && <p role="status" className="mb-2 font-medium text-warn-ink">Fix the words if needed, then send them.</p>}
       <div className="flex gap-2">
         <input ref={input} value={text} onChange={(e) => { setText(e.target.value); if (draft !== null && !e.target.value) setDraft(null); }} aria-label="Type your answer" placeholder="Type your answer" autoFocus={autoFocus} autoComplete="off" enterKeyHint="send" lang={journey?.context.language} maxLength={500} className="field min-w-0 flex-1" />
         <button type="submit" disabled={!text.trim()} aria-disabled={busy} aria-label="Send" className="grid min-h-13 w-14 shrink-0 place-items-center rounded-2xl bg-accent text-on-accent disabled:opacity-55"><SendHorizontal className="size-6" aria-hidden /></button>
@@ -88,22 +88,13 @@ export function Transcript({ className = "" }: { className?: string }) {
   );
 }
 export function VoiceNotice() {
-  const { notice } = useJourney();
-  return notice ? <Notice tone="bad" live>{notice}</Notice> : null;
+  const { notice, saying } = useJourney();
+  // Spoken asides are shown for anyone who cannot hear them. The voice has already said them, so they are not announced twice.
+  return notice ? <Notice tone="bad" live>{notice}</Notice> : saying ? <Notice>{saying}</Notice> : null;
 }
-/** Asked before the browser's own prompt, so the passenger knows why and can say no. */
-export function MicConsent() {
-  const { consent, allowMic, langs, journey } = useJourney();
-  const { prefs } = usePrefs();
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { if (consent === "asking") { if (!ref.current?.open) ref.current?.showModal(); } else ref.current?.close(); }, [consent]);
+/** What happens to the passenger's voice. Shown wherever the conversation can be started, before the browser asks for the microphone. */
+export function VoicePrivacy({ className = "" }: { className?: string }) {
+  const { langs, journey } = useJourney(), { prefs } = usePrefs();
   const server = langs.listen(journey?.context.language ?? prefs.language ?? "en") === "server";
-  return (
-    <dialog ref={ref} aria-labelledby="mic-h" onCancel={() => allowMic(false)} className="card m-auto w-[min(28rem,calc(100vw-2rem))] p-6 text-ink backdrop:bg-black/70">
-      <h2 id="mic-h">Use your microphone?</h2>
-      <p className="mt-3">BUSX AI listens only while the microphone button shows Listening. It turns off after each answer.</p>
-      <p className="mt-2 text-soft">{server ? `Your voice is turned into text by ${langs.provider}. BUSX AI does not keep the recording.` : "Your voice is turned into text by your browser's speech service, which may send the audio to the browser's maker. BUSX AI does not keep the recording."}</p>
-      <div className="mt-5 grid gap-3"><Button onClick={() => allowMic(true)}>Allow and speak</Button><Button look="secondary" onClick={() => allowMic(false)}>I'll type instead</Button></div>
-    </dialog>
-  );
+  return <p className={`text-soft ${className}`}>Your browser asks before the microphone is used. {server ? `Your voice is turned into text by ${langs.provider}.` : "Your voice is turned into text by your browser's speech service, which may send the audio to the browser's maker."} BUSX AI does not keep recordings. Say “stop listening” or press Escape at any time.</p>;
 }

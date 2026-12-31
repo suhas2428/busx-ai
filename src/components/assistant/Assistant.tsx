@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useJourney } from "@/components/providers/journey";
 import { usePrefs } from "@/components/providers/prefs";
 import { Button, Loading, LinkButton } from "@/components/ui";
-import { HeardText, ReplyText, SpeechControls, Suggestions, Transcript, TypeBox, VoiceNotice } from "@/components/voice/Conversation";
+import { HeardText, ReplyText, SpeechControls, Suggestions, Transcript, TypeBox, VoiceNotice, VoicePrivacy } from "@/components/voice/Conversation";
 import { MicButton, PhaseText } from "@/components/voice/MicButton";
 import { VoiceLine } from "@/components/voice/VoiceLine";
 import { cityName } from "@/domain/cities";
@@ -12,14 +12,14 @@ import { screenFor } from "@/lib/screens";
 import { SoFar } from "./SoFar";
 
 export function Assistant() {
-  const { journey, open, busy, phase, level, notice, canListen } = useJourney();
+  const { journey, open, start, busy, phase, level, notice, saying, canListen } = useJourney();
   const { prefs, set } = usePrefs();
   const text = prefs.textOnly;
 
   useEffect(() => {
-    // Sound is allowed once the page has been used. Otherwise the passenger starts the conversation with a button.
-    if (journey || busy) return;
-    if (text || prefs.screenReader || navigator.userActivation?.hasBeenActive) void open({ greet: true });
+    // The assistant speaks first. If the browser wants a touch before any sound, the first touch anywhere starts it.
+    if (journey || busy || saying) return;
+    if (text || prefs.screenReader) void open({ greet: true }); else void start();
     // Runs once: later changes come from the conversation itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -32,7 +32,11 @@ export function Assistant() {
     return (
       <div className="grid min-h-[60dvh] place-content-center justify-items-center gap-5 text-center">
         <h1>Where shall we go?</h1>
-        {notice ? <><p role="alert">{notice}</p><Button onClick={() => void open({ greet: true })}>Try again</Button></> : !busy ? <><p className="max-w-[40ch] text-soft">Your assistant will say hello and ask what you need.</p><Button big onClick={() => void open({ greet: true })}><Mic className="size-6" aria-hidden />Start Conversation</Button></> : <Loading label="Starting your assistant" />}
+        {notice ? <><p role="alert">{notice}</p><Button onClick={() => void open({ greet: true })}>Try again</Button></> : busy ? <Loading label="Starting your assistant" /> : <>
+          <p className="max-w-[40ch] text-[1.2rem]">{saying ?? "Touch anywhere on the screen to start talking."}</p>
+          <Button big onClick={() => void start()}><Mic className="size-6" aria-hidden />Start talking</Button>
+          <VoicePrivacy className="max-w-[52ch]" />
+        </>}
       </div>
     );
   }
@@ -54,7 +58,7 @@ export function Assistant() {
               {c.source && <span className="absolute bottom-0 left-0 max-w-[32%] font-bold">{cityName(c.source)}</span>}
               {c.destination && <span className="absolute right-0 bottom-0 max-w-[32%] text-right font-bold">{cityName(c.destination)}</span>}
             </div>
-            <div ref={words} className="grid scroll-mt-24 scroll-mb-24 gap-5">
+            <div ref={words} className="grid scroll-mt-24 scroll-mb-24 gap-5 lg:scroll-mt-80">
             <PhaseText className="text-center" />
             <ReplyText className="mx-auto max-w-[40ch] text-center text-[1.35rem] leading-snug font-medium sm:text-[1.6rem]" />
             </div>

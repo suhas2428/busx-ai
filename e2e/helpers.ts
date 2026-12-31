@@ -81,16 +81,19 @@ export async function payDemo(page: Page) {
 }
 
 /** Stands in for the browser's speech engines. Tests decide what was "heard" and when speaking ends. */
-export async function fakeSpeech(page: Page, o: { voices?: string[]; endless?: boolean } = {}) {
-  await page.addInitScript(({ voices, endless }) => {
+export async function fakeSpeech(page: Page, o: { voices?: string[]; endless?: boolean; needsTouch?: boolean } = {}) {
+  await page.addInitScript(({ voices, endless, needsTouch }) => {
     const w = window as unknown as Record<string, unknown>;
     const log: { spoken: string[]; langs: string[]; listens: number; overlap: boolean } = { spoken: [], langs: [], listens: 0, overlap: false };
-    let speaking: { onend?: () => void; onerror?: () => void } | null = null, listening = false;
+    // Reading the page from a test counts as a gesture to the browser, so real touches and keys are noted here.
+    let touched = false;
+    for (const t of ["pointerdown", "keydown"]) addEventListener(t, (e) => { touched ||= e.isTrusted; }, true);
+    let speaking: { onend?: () => void; onerror?: (e: { error: string }) => void } | null = null, listening = false;
     const synth = new EventTarget() as EventTarget & Record<string, unknown>;
     Object.assign(synth, {
       getVoices: () => voices.map((lang) => ({ lang, name: `Test ${lang}` })), pause() { log.spoken.push("[pause]"); }, resume() { log.spoken.push("[resume]"); },
-      cancel() { const s = speaking; speaking = null; s?.onerror?.(); },
-      speak(u: { text: string; lang: string; onend?: () => void }) { if (listening) log.overlap = true; log.spoken.push(u.text); log.langs.push(u.lang); speaking = u; if (!endless) setTimeout(() => { if (speaking === u) { speaking = null; u.onend?.(); } }, 25); },
+      cancel() { const s = speaking; speaking = null; s?.onerror?.({ error: "canceled" }); },
+      speak(u: { text: string; lang: string; onstart?: () => void; onend?: () => void; onerror?: (e: { error: string }) => void }) { if (needsTouch && !touched) { setTimeout(() => u.onerror?.({ error: "not-allowed" }), 5); return; } u.onstart?.(); if (listening) log.overlap = true; log.spoken.push(u.text); log.langs.push(u.lang); speaking = u; if (!endless) setTimeout(() => { if (speaking === u) { speaking = null; u.onend?.(); } }, 25); },
     });
     Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
     w.SpeechSynthesisUtterance = class { voice = null; lang = ""; rate = 1; onend = null; onerror = null; constructor(public text: string) {} };
@@ -102,16 +105,16 @@ export async function fakeSpeech(page: Page, o: { voices?: string[]; endless?: b
     };
     w.__speech = {
       log,
-      hear(text: string, confidence = 0.95) { const c = current!; c.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: text, confidence }], { isFinal: true })] }); current = null; listening = false; c.onend(); },
+      hear(text: string, confidence = 0.95, others: string[] = []) { const c = current!; c.onresult({ resultIndex: 0, results: [Object.assign([text, ...others].map((transcript) => ({ transcript, confidence })), { isFinal: true })] }); current = null; listening = false; c.onend(); },
       fail(error: string) { const c = current!; c.onerror({ error }); current = null; listening = false; c.onend(); },
       listening: () => current !== null,
     };
-  }, { voices: o.voices ?? ["en-IN", "hi-IN", "ta-IN"], endless: o.endless ?? false });
+  }, { voices: o.voices ?? ["en-IN", "hi-IN", "ta-IN"], endless: o.endless ?? false, needsTouch: o.needsTouch ?? false });
 }
-type Speech = { log: { spoken: string[]; langs: string[]; listens: number; overlap: boolean }; hear(t: string, c?: number): void; fail(e: string): void; listening(): boolean };
+type Speech = { log: { spoken: string[]; langs: string[]; listens: number; overlap: boolean }; hear(t: string, c?: number, others?: string[]): void; fail(e: string): void; listening(): boolean };
 export const speech = (page: Page) => ({
   log: () => page.evaluate(() => (window as unknown as { __speech: Speech }).__speech.log),
   waitListening: () => page.waitForFunction(() => (window as unknown as { __speech: Speech }).__speech.listening()),
-  hear: async (t: string, c?: number) => { await page.waitForFunction(() => (window as unknown as { __speech: Speech }).__speech.listening()); await page.evaluate(([t, c]) => (window as unknown as { __speech: Speech }).__speech.hear(t as string, c as number | undefined), [t, c]); },
+  hear: async (t: string, c?: number, others?: string[]) => { await page.waitForFunction(() => (window as unknown as { __speech: Speech }).__speech.listening()); await page.evaluate(([t, c, o]) => (window as unknown as { __speech: Speech }).__speech.hear(t as string, c as number | undefined, o as string[] | undefined), [t, c, others] as const); },
   fail: async (e: string) => { await page.waitForFunction(() => (window as unknown as { __speech: Speech }).__speech.listening()); await page.evaluate((e) => (window as unknown as { __speech: Speech }).__speech.fail(e), e); },
 });

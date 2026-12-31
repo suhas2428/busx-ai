@@ -3,6 +3,7 @@ import type { Assistance, BusType, TimeRange, TripPreferences } from "@/domain/t
 
 export type Intent =
   | "book" | "repeat" | "help" | "restart" | "more" | "cheaper" | "earliest" | "fastest" | "details" | "compare" | "change"
+  | "back" | "slower" | "faster" | "where" | "pause"
   | "cancel" | "trips" | "ticket" | "boardInfo" | "arrival" | "seatInfo" | "policy" | "pay" | "remove" | "listSeats";
 
 /** What the passenger seems to mean. Nothing here has been acted on or trusted yet. */
@@ -32,6 +33,8 @@ export interface Nlu {
   seatKind?: "window" | "lower" | "upper";
   gender?: "male" | "female" | "other";
   assistance?: Assistance[];
+  /** "Any one", "you choose". */
+  anything?: boolean;
   field?: "name" | "age" | "phone" | "gender";
 }
 export interface NluInput { text: string; lang: LanguageCode; step: string; today: string }

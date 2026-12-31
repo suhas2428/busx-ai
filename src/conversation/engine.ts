@@ -8,7 +8,7 @@ import { normalisePhone } from "@/server/booking/validation";
 import { clearSearch, clearSelection, missingField, newContext, stepOf, type Action, type BookingContext, type Chip, type Reply, type Step } from "./context";
 import { daysBetween } from "./nlu/dates";
 import { lexicon, normalise } from "./nlu/lexicon";
-import { parseNumber, spokenDigits } from "./nlu/rules";
+import { parseNumber, parseRules, soundsLikeNumber, spokenDigits } from "./nlu/rules";
 import type { Nlu } from "./nlu/types";
 import { say, type Vars } from "./phrases";
 
@@ -33,6 +33,9 @@ export interface EngineDeps {
 }
 
 const rupee = (p: number) => String(Math.round(p / 100));
+const letters = (s: string) => s.split("").join(" ");
+/** An explicit "pay now". A question about the price, or a refusal that contains the word "pay", is not one. */
+const approves = (text: string, n: Nlu) => n.intent === "pay" && !n.no && text.trim().split(/\s+/).length <= 6 && !/\?|\b(?:how|what|when|why|which|who|much|should|can|could|if|not|never|later|after|before|don'?t|won'?t|wait|stop|cancel)\b/i.test(text);
 
 export class ConversationManager {
   private out: string[] = [];
@@ -50,10 +53,20 @@ export class ConversationManager {
     return this.finish();
   }
 
+  /** What was heard, when the answer was spoken. Repeated back if it could not be used, because a blind passenger cannot read it. */
+  private heard: string | null = null;
+  private used: string | undefined;
+  private missed = false;
+
   async handle(a: Action): Promise<Reply> {
     await this.checkHold();
-        try {
-      if (a.type === "text") await this.onText(a.text, a.confidence); else await this.onAction(a);
+    try {
+      if (a.type === "text") {
+        const text = await this.bestGuess([a.text, ...(a.guesses ?? [])]);
+        if (a.spoken) this.heard = text;
+        if (text !== a.text) this.used = text;
+        await this.onText(text, a.confidence);
+      } else await this.onAction(a);
     } catch (e) {
       // Expected problems, such as a seat just taken, are explained and the question is asked again.
       if (!(e instanceof AppError) || e.status >= 500) throw e;
@@ -61,6 +74,7 @@ export class ConversationManager {
       if (e.code === "SEAT_TAKEN" || e.code === "BOOKING_EXPIRED") { this.c.selectedSeats = []; this.c.seatsHeld = false; this.c.pending = null; }
       if (e.code === "TRIP_NOT_FOUND") clearSearch(this.c);
     }
+    this.c.misses = this.missed ? this.c.misses + 1 : 0;
     return this.finish();
   }
 
@@ -131,7 +145,11 @@ export class ConversationManager {
     const c = this.c;
     switch (name) {
       case "book": if (c.completed) await this.restart(); c.started = true; return;
-      case "help": this.add("help"); return;
+      case "help": this.add("help"); this.add("trySaying", { options: ["repeat", "goBack", "slower", "faster", "whereAmI", "stopWord", "startOver"].map((k) => this.t(k)).join(", ") }); return;
+      case "back": return this.back();
+      case "where": return this.where();
+      case "slower": case "faster": this.effect = name; return;
+      case "pause": this.effect = "pause"; this.add("asleep"); this.quiet = true; return;
       case "restart": await this.restart(); this.add("restart"); return;
       case "more": this.presentMore(); return;
       case "trips": this.effect = "openTrips"; this.add("showTrips"); return;
@@ -145,10 +163,14 @@ export class ConversationManager {
 
   private async onText(text: string, confidence?: number) {
     const c = this.c, step = stepOf(c);
+    if (["PASSENGERS", "RESULTS", "BOARDING", "DROPPING"].includes(step) || (c.pending?.kind === "city" && c.pending.ids.length > 1)) text = soundsLikeNumber(text);
     const n = await this.d.understand(text, step, c);
+    /** Barely heard. It may start a question, but never settles one that matters. */
+    const unsure = confidence !== undefined && confidence > 0 && confidence < 0.4;
 
     if (n.intent === "restart") return this.command("restart");
     if (n.intent === "repeat") return;
+    if (n.intent === "back" || n.intent === "where" || n.intent === "slower" || n.intent === "faster" || n.intent === "pause") return this.command(n.intent);
     if (n.language && (step === "LANGUAGE" || n.language !== c.language)) {
       this.setLanguage(n.language);
       if (step !== "LANGUAGE") return;
@@ -157,8 +179,11 @@ export class ConversationManager {
     if (n.intent === "help" && step !== "ASSISTANCE") return this.command("help");
     if (await this.travelQuestion(n, step)) return;
 
-    // Poorly heard speech is never written down as a name, number or city.
-    if (confidence !== undefined && confidence > 0 && confidence < 0.35) return this.sorry();
+    if (unsure) {
+      if (c.pending?.kind === "cancel" || step === "PAYMENT" || step === "SUMMARY") return this.sorry();
+      // A city that was barely heard is asked about, not written down.
+      if (n.city?.length === 1 && !c.pending && !n.source && !n.destination && ["LANGUAGE", "START", "SOURCE", "DESTINATION"].includes(step)) { c.languageSet = c.started = true; c.pending = { kind: "city", role: c.source ? "destination" : "source", ids: n.city }; return; }
+    }
 
     if (c.completed && (n.source || n.destination || n.city || n.date)) await this.restart();
     if (c.pending && (await this.onPending(n, text))) return;
@@ -172,7 +197,7 @@ export class ConversationManager {
     if (changed) { if (["SOURCE", "DESTINATION", "DATE", "TIME", "PASSENGERS", "BUS_TYPE", "PREFERENCES", "START", "LANGUAGE"].indexOf(step) < 0 && !this.out.length) this.add("updated"); return; }
 
     switch (step) {
-      case "LANGUAGE": if (n.intent === "book") { c.started = true; return; } return this.sorry();
+      case "LANGUAGE": if (n.intent === "book" || n.yes) { c.languageSet = c.started = true; return; } return this.sorry();
       case "START": if (n.intent === "book" || n.yes) { c.started = true; return; } return this.sorry();
       case "SOURCE": case "DESTINATION":
         if (n.guess) { c.pending = { kind: "city", role: step === "SOURCE" ? "source" : "destination", ids: [n.guess] }; return; }
@@ -187,13 +212,87 @@ export class ConversationManager {
       case "BOARDING": case "DROPPING": return this.onPoint(n, text, step);
       case "SEATS": return this.onSeat(n);
       case "ASSISTANCE": if (n.assistance) return this.setAssistance(n.assistance); if (n.no) return this.setAssistance([]); if (n.yes) return this.setAssistance(["other"]); return this.sorry();
-      case "PAYMENT": if (n.yes || n.intent === "pay") { this.effect = "openCheckout"; return; } return this.sorry();
+      // Only the words "pay now" approve a payment. Anything else, even "yes", hears the amount and the choice again.
+      case "PAYMENT": if (approves(text, n)) this.effect = "openCheckout"; else if (!n.yes && !n.no && n.intent !== "pay") this.sorry(); return;
       case "DONE": if (n.intent === "book") { await this.restart(); c.started = true; return; } return this.sorry();
       default: return this.sorry();
     }
   }
 
-  private sorry() { this.out = [this.t("sorry")]; }
+  private sorry() { this.missed = true; this.out = [this.t("sorry")]; if (this.heard) this.add("heardAs", { text: this.heard.slice(0, 80) }); }
+
+  /** Recognisers often have the right words as their second or third guess. The one that answers the question wins. */
+  private async bestGuess(all: string[]): Promise<string> {
+    const list = [...new Set(all.map((t) => t.trim()).filter(Boolean))];
+    if (list.length < 2 || (this.lang !== "en" && !lexicon(this.lang))) return all[0];
+    const c = this.c, step = stepOf(c), p = c.pending, f = step === "PASSENGER" ? await this.field() : null;
+    const free = step === "SEATS" ? new Set((await this.getSeats()).filter((s) => s.state === "available").map((s) => s.number)) : null;
+    const counts = ["PASSENGERS", "RESULTS", "BOARDING", "DROPPING"].includes(step);
+    const score = (text: string): number => {
+      const n = parseRules({ text: counts ? soundsLikeNumber(text) : text, step, lang: this.lang, today: this.d.today });
+      const max = step === "PASSENGERS" ? 6 : step === "RESULTS" ? c.order.length : 9, number = n.number !== undefined && n.number !== 0 && n.number <= max;
+      const command = n.intent && ["restart", "repeat", "help", "back", "where", "slower", "faster", "pause", "cancel", "change", "trips"].includes(n.intent) ? 2 : 0;
+      const ends = (n.source ? 2 : 0) + (n.destination ? 2 : 0) + (n.city ? 2 : 0) + (n.date ? 1 : 0) + (n.time ? 1 : 0);
+      const said = n.yes || n.no ? 3 : 0;
+      if (f === "phone") return normalisePhone(spokenDigits(text, this.lang)) ? 5 : command;
+      if (f === "age") return n.number && n.number <= 120 ? 4 : command;
+      if (f === "gender") return n.gender ? 4 : command;
+      if (f) return command;
+      if (p) return Math.max(said, ends, p.kind === "ac" || p.kind === "base" ? (n.busType || n.busBase || n.ac !== undefined ? 3 : 0) : 0, p.kind === "city" && number ? 3 : 0, p.kind === "seat" && n.seat && free?.has(n.seat) ? 4 : 0, command);
+      switch (step) {
+        case "LANGUAGE": return Math.max(n.language ? 4 : 0, ends, n.intent === "book" ? 1 : 0, command);
+        case "TIME": return Math.max(n.time ? 4 : 0, command);
+        case "PASSENGERS": return Math.max(n.count || number ? 4 : 0, command);
+        case "BUS_TYPE": return Math.max(n.busType || n.busBase || n.ac !== undefined ? 4 : 0, command);
+        case "PREFERENCES": return Math.max(n.prefs ? 4 : 0, said, command);
+        case "RESULTS": return Math.max(number ? 4 : 0, n.intent && ["more", "cheaper", "details", "compare", "earliest", "fastest"].includes(n.intent) ? 3 : 0, command);
+        case "BOARDING": case "DROPPING": return Math.max(number ? 3 : 0, command);
+        case "SEATS": return Math.max(n.seat && free?.has(n.seat) ? 5 : 0, n.seatKind ? 3 : 0, said, command);
+        case "ASSISTANCE": return Math.max(n.assistance ? 4 : 0, said, command);
+        case "PAYMENT": return Math.max(approves(text, n) ? 1 : 0, command);
+        default: return Math.max(ends || (n.guess ? 1 : 0), step.startsWith("CONFIRM") || step === "SUMMARY" || step === "PASSENGER" ? said || (n.field ? 2 : 0) : 0, command);
+      }
+    };
+    // Equal scores keep the recogniser's own order. A payment is approved only by its first choice.
+    return step === "PAYMENT" ? all[0] : list.map((t, i) => ({ t, i, s: score(t) })).sort((a, b) => b.s - a.s || a.i - b.i)[0].t;
+  }
+
+  /** Undoes the last answer, one question at a time. */
+  private async back() {
+    const c = this.c, step = stepOf(c);
+    if (c.pending) { const seat = c.pending.kind === "hold"; c.pending = null; if (seat) c.selectedSeats = c.selectedSeats.slice(0, -1); return; }
+    switch (step) {
+      case "DESTINATION": c.source = null; return;
+      case "CONFIRM_ROUTE": c.destination = null; return;
+      case "DATE": c.routeConfirmed = false; return;
+      case "CONFIRM_DATE": case "TIME": return this.edit("date");
+      case "PASSENGERS": return this.edit("time");
+      case "BUS_TYPE": return this.edit("passengers");
+      case "PREFERENCES": return this.edit("busType");
+      case "RESULTS": clearSearch(c); c.prefsAsked = false; c.preferences = {}; return;
+      case "BOARDING": return this.edit("bus");
+      case "DROPPING": c.boardingPoint = null; return;
+      case "CONFIRM_POINTS": c.droppingPoint = null; return;
+      case "SEATS": return this.edit("points");
+      case "PASSENGER": {
+        const p = c.passengers[c.passengersConfirmed], last = p && (["phone", "gender", "age", "name"] as const).find((k) => p[k] !== undefined);
+        if (last) delete p[last]; else if (c.passengersConfirmed > 0) c.passengersConfirmed--; else await this.edit("seats");
+        return;
+      }
+      case "ASSISTANCE": c.passengersConfirmed = Math.max(0, c.passengersConfirmed - 1); return;
+      case "SUMMARY": c.assistanceAsked = false; return;
+      case "PAYMENT": c.summaryConfirmed = false; return;
+    }
+  }
+  /** Everything chosen so far in one sentence. On screen this is the "Your journey so far" card. */
+  private where() {
+    const c = this.c, L = this.lang, t = c.departureTimeRange;
+    const facts = [
+      c.source && cityName(c.source, L), c.destination && cityName(c.destination, L), c.travelDate && formatDate(c.travelDate, L), t && t.label !== "exact" && this.t(t.label === "any" ? "any" : t.label),
+      c.passengerCount && this.t("people", { n: c.passengerCount }), c.busType && c.busType !== "ANY" && BUS_TYPE_LABEL[c.busType], ...c.selectedSeats,
+    ].filter(Boolean);
+    if (facts.length) this.add("soFar", { facts: facts.join(", ") });
+  }
 
   private async onPending(n: Nlu, text: string): Promise<boolean> {
     const c = this.c, p = c.pending!;
@@ -237,9 +336,8 @@ export class ConversationManager {
     if (step === "CONFIRM_DATE") { if (yes) c.dateConfirmed = true; else c.travelDate = null; return; }
     if (step === "CONFIRM_POINTS") { if (yes) return this.confirmPoints(); c.boardingPoint = null; c.droppingPoint = null; return; }
     if (step === "PASSENGER") {
-      const i = c.passengersConfirmed;
       if (await this.field()) return this.sorry();
-      if (yes) c.passengersConfirmed++; else c.passengers[i] = {};
+      if (yes) c.passengersConfirmed++; else { this.add("askWrong"); this.quiet = true; }
       return;
     }
     if (step === "PREFERENCES" && !yes) { c.prefsAsked = true; return; }
@@ -410,7 +508,7 @@ export class ConversationManager {
     if (n.intent === "details") { const i = idx >= 0 ? idx : Math.max(0, c.shown - 2); const x = this.trips[i]; if (x) { this.out.push(this.details(x, i + 1)); this.quiet = true; this.add("askPick"); return; } }
     if (n.number && n.number > 0 && heard[n.number - 1]) return this.chooseTrip(heard[n.number - 1]);
     if (idx >= 0 && this.trips[idx]) return this.chooseTrip(this.trips[idx].id);
-    if (n.yes && this.trips.length === 1) return this.chooseTrip(this.trips[0].id);
+    if ((n.yes && this.trips.length === 1) || (n.anything && this.trips.length)) return this.chooseTrip(this.trips[Math.max(0, c.shown - 2)].id);
     this.sorry();
   }
   private async chooseTrip(id: string) {
@@ -436,7 +534,7 @@ export class ConversationManager {
     const cityWords = `${cityName(trip.sourceId)} ${cityName(trip.destinationId)}`.toLowerCase().split(" ");
     const scored = list.map((p) => ({ p, s: p.name.toLowerCase().split(" ").filter((w) => !cityWords.includes(w) && t.split(" ").includes(w)).length })).sort((a, b) => b.s - a.s);
     const byName = scored[0].s > 0 && scored[0].s > (scored[1]?.s ?? 0) ? scored[0].p : null;
-    const p = byName ?? (n.number === -1 ? list.at(-1) : n.number ? list[n.number - 1] : null);
+    const p = byName ?? (n.number === -1 ? list.at(-1) : n.number ? list[n.number - 1] : n.anything ? list[0] : null);
     if (!p) return this.sorry();
     if (step === "BOARDING") this.c.boardingPoint = p.id; else this.c.droppingPoint = p.id;
   }
@@ -464,7 +562,7 @@ export class ConversationManager {
       return this.toggleSeat(n.seat);
     }
     if (n.intent === "remove") { c.selectedSeats = c.selectedSeats.slice(0, -1); return; }
-    if (n.seatKind || n.intent === "listSeats" || n.intent === "more" || n.yes) {
+    if (n.seatKind || n.anything || n.intent === "listSeats" || n.intent === "more" || n.yes) {
       const k = n.seatKind ?? (c.preferences.lower ? "lower" : c.preferences.window ? "window" : undefined);
       const s = all.find((x) => x.state === "available" && !x.ladiesOnly && !c.selectedSeats.includes(x.number) && (!n.prefs?.window || x.position === "WINDOW") && (!k || (k === "window" ? x.position === "WINDOW" : x.deck === k.toUpperCase())));
       if (!s) { this.add("seatNone"); return; }
@@ -528,10 +626,15 @@ export class ConversationManager {
   }
   private async onPassenger(text: string, n: Nlu) {
     const p = this.current()!, f = await this.field(), t = normalise(text);
-    if (!f) { if (n.no) return this.onYesNo(false); if (n.yes) return this.onYesNo(true); return this.sorry(); }
+    if (!f) {
+      // "The age is wrong", or just "age", asks for that one thing again.
+      if (n.field) { if (n.field in p) delete p[n.field]; return; }
+      if (n.no) return this.onYesNo(false); if (n.yes) return this.onYesNo(true); return this.sorry();
+    }
     if (f === "name") {
       if ((n.yes || n.no) && t.split(" ").length === 1) return this.sorry();
-      const name = text.normalize("NFC").trim().replace(/[.,!?।]+$/g, "")
+      const spelt = t.split(/\s+(?:space|gap)\s+/).map((w) => w.split(/[\s-]+/)), byLetter = spelt.every((w) => w.every((x) => /^[a-z]$/.test(x))) && spelt.flat().length > 2;
+      const name = (byLetter ? spelt.map((w) => w.join("")).join(" ") : text).normalize("NFC").trim().replace(/[.,!?।]+$/g, "")
         .replace(/^(?:(?:hi|hello|yes),?\s+)?(?:my|the|his|her|their|passenger'?s?)?\s*(?:full\s+)?(?:name\s+is|name's|this is|i am|i'm|it is|it's)\s+/i, "")
         .replace(/^(?:मेरा नाम|माझे नाव|என் பெயர்|என்னுடைய பெயர்|నా పేరు|ನನ್ನ ಹೆಸರು|എന്റെ പേര്|আমার নাম|મારું નામ|ਮੇਰਾ ਨਾਮ)\s+/, "").replace(/\s+(?:है|आहे|છે|ਹੈ)$/, "").trim();
       if (!/^[\p{L}\p{M}\s.'’-]{2,80}$/u.test(name) || name.split(/\s+/).length > 6) return this.sorry();
@@ -545,7 +648,7 @@ export class ConversationManager {
       p.gender = n.gender;
     } else if (f === "phone") {
       const phone = normalisePhone(spokenDigits(text, this.lang));
-      if (!phone) { this.out = [this.t("badPhone")]; this.quiet = true; return; }
+      if (!phone) { const d = spokenDigits(text, this.lang); this.out = [d && this.t("heardAs", { text: d.split("").join(" ") }), this.t("badPhone")].filter(Boolean); this.quiet = true; return; }
       p.phone = phone;
     } else this.sorry();
   }
@@ -574,7 +677,12 @@ export class ConversationManager {
   private async travelQuestion(n: Nlu, step: Step): Promise<boolean> {
     const asks = ["boardInfo", "arrival", "seatInfo", "policy", "ticket", "trips"].includes(n.intent ?? "") || (n.intent === "cancel" && (!this.c.bookingId || step === "DONE"));
     if (!asks) return false;
-    if (n.intent === "trips") { await this.command("trips"); this.quiet = true; return true; }
+    if (n.intent === "trips") {
+      const next = await this.d.upcoming();
+      if (next) { this.effect = "openTrips"; this.add("showTrips"); this.out.push(this.ticketLine(next)); } else this.add("noBooking");
+      this.quiet = Boolean(next);
+      return true;
+    }
     // "I want a bus ticket" is a booking request, not a question about an existing one.
     const b = this.c.completed && this.c.bookingId ? await this.d.booking(this.c.bookingId) : await this.d.upcoming();
     if (!b || b.status !== "CONFIRMED") { this.add("noBooking"); return true; }
@@ -584,7 +692,7 @@ export class ConversationManager {
       case "boardInfo": this.add("boardAns", { board: board.name, landmark: board.landmark, bt: formatTime(board.time, L), time: formatTime(new Date(Date.parse(board.time) - 15 * 60_000), L) }); break;
       case "arrival": this.add("arriveAns", { drop: drop.name, dt: formatTime(drop.time, L) }); break;
       case "seatInfo": this.add("seatAns", { seats: b.seats.join(", ") }); break;
-      case "ticket": this.effect = "openTicket"; this.add("seatAns", { seats: b.seats.join(", ") }); break;
+      case "ticket": this.effect = "openTicket"; this.out.push(this.ticketLine(b)); break;
       case "policy": case "cancel": {
         const q = await this.d.cancelQuote(b.id);
         this.add("policyAns", { refund: rupee(q.refundPaise), charge: rupee(q.chargePaise) });
@@ -596,6 +704,10 @@ export class ConversationManager {
 
   // ───────────────────────── the next question ─────────────────────────
 
+  private ticketLine(b: BookingView) {
+    return this.t("tripLine", { from: cityName(b.sourceId, this.lang), to: cityName(b.destinationId, this.lang), date: formatDate(b.travelDate, this.lang), time: formatTime(b.boardingPoint!.time, this.lang), seats: b.seats.join(", "), pnr: letters(b.pnr ?? b.reference) });
+  }
+
   /** Set when the reply already says everything needed. */
   private quiet = false;
 
@@ -603,8 +715,11 @@ export class ConversationManager {
     const c = this.c;
     this.trip = null;
     if (!(this.quiet && !c.pending)) await this.ask();
-    const step = stepOf(c);
-    return { text: this.out.join(" "), textLang: this.lang, chips: this.chips ?? (await this.defaultChips(step)), step, effect: this.effect };
+    const step = stepOf(c), chips = this.chips ?? (await this.defaultChips(step));
+    // Someone who cannot see the buttons needs to hear them. A city we do not serve would otherwise be asked for again and again.
+    if (this.missed && chips.length && (c.misses > 1 || ["SOURCE", "DESTINATION"].includes(step)) && step !== "LANGUAGE") this.add("trySaying", { options: chips.slice(0, 6).map((x) => x.label).join(", ") });
+    const f = step === "PASSENGER" ? await this.field() : null;
+    return { text: this.out.join(" "), textLang: this.lang, chips, step, effect: this.effect, expect: f === "phone" ? "digits" : f === "name" ? "name" : undefined, heard: this.used };
   }
 
   private async ask() {
@@ -616,7 +731,7 @@ export class ConversationManager {
 
     switch (stepOf(c)) {
       case "LANGUAGE": if (!this.out.some((o) => o === this.t("askLanguage"))) this.add("askLanguage"); return;
-      case "START": if (!this.out.length || this.out[0] === this.t("sorry")) this.out.push(this.t("greet")); return;
+      case "START": if (!this.out.length) this.add("greet"); return this.add("example");
       case "SOURCE": return this.add("askFrom");
       case "DESTINATION": return this.add("askTo");
       case "CONFIRM_ROUTE": return this.add("confirmRoute", { from: cityName(c.source!, L), to: cityName(c.destination!, L) });
@@ -630,7 +745,7 @@ export class ConversationManager {
         await this.runSearch();
         if (!this.trips.length) return this.add("noBuses");
         const fresh = c.shown === 0;
-        if (fresh) this.add("found", { n: this.trips.length });
+        if (fresh) { this.add("found", { n: this.trips.length }); if (this.trips.some((t) => t.isDemo)) this.add("demoBuses"); }
         // "More" moves on; anything else, such as "repeat", says the same two again.
         const from = fresh ? 0 : this.advance && c.shown < this.trips.length ? c.shown : Math.max(0, c.shown - 2);
         // Two at a time: a long spoken list is hard to hold in memory.
@@ -645,7 +760,7 @@ export class ConversationManager {
         if (c.pending?.kind === "seat") { const all = await this.getSeats(); const s = all.find((x) => x.number === (c.pending as { seat: string }).seat)!; return this.add("seatOffer", { seat: s.number, desc: this.seatText(s, all) }); }
         const left = c.passengerCount! - c.selectedSeats.length;
         if (left === 0) { c.pending = { kind: "hold" }; return this.add("confirmSeats", { seats: c.selectedSeats.join(", ") }); }
-        return c.selectedSeats.length ? this.add("askSeatMore", { n: left }) : this.add("askSeat");
+        return c.selectedSeats.length ? this.add("askSeatMore", { n: left }) : (this.add("askSeat"), this.add("anySeat"));
       }
       case "PASSENGER": {
         const i = c.passengersConfirmed, who = c.passengers[i], f = await this.field();
@@ -654,7 +769,8 @@ export class ConversationManager {
         if (f === "gender") return this.add("askGender");
         if (f === "phone") return this.add("askPhone");
         if (f === "idProof") return this.add("askId");
-        // Digits are spaced so they are read one at a time.
+        // Digits are spaced so they are read one at a time. A name is spelled, because it must match the passenger's ID.
+        if (/^[a-z\s.'’-]+$/i.test(who!.name!)) this.add("spelled", { letters: who!.name!.split(/\s+/).map((w) => letters(w.replace(/[^a-z]/gi, "").toUpperCase())).filter(Boolean).join(", ") });
         return this.add("confirmPassenger", { summary: [who!.name, who!.age, who!.gender && this.t(who!.gender), who!.phone?.split("").join(" ")].filter(Boolean).join(", ") });
       }
       case "ASSISTANCE": return this.add("askAssist");
@@ -669,13 +785,18 @@ export class ConversationManager {
         const b = await this.d.booking(c.bookingId!);
         if (["PAYMENT_VERIFIED", "PROVIDER_CONFIRMATION_PENDING", "RECONCILIATION_REQUIRED"].includes(b.status)) return this.add("pendingOperator");
         if (b.failureReason && ["REFUND_PENDING", "REFUNDED"].includes(b.status)) { this.out.push(`${b.failureReason}. Your payment is being returned in full.`); return; }
-        return this.add("payReady");
+        if (b.isDemo) this.add("demoPay");
+        return this.add("payReady", { total: rupee(b.totalPaise) });
       }
       case "DONE": {
         const b = await this.d.booking(c.bookingId!);
         if (this.out.length) return;
         if (b.status !== "CONFIRMED") return this.add("noBooking");
-        return this.add("confirmed", { pnr: (b.pnr ?? b.reference).split("").join(" "), board: b.boardingPoint!.name, time: formatTime(new Date(Date.parse(b.boardingPoint!.time) - 15 * 60_000), L) });
+        this.add("confirmed", { pnr: letters(b.pnr ?? b.reference), board: b.boardingPoint!.name, time: formatTime(new Date(Date.parse(b.boardingPoint!.time) - 15 * 60_000), L) });
+        this.add("seatAns", { seats: b.seats.join(", ") });
+        // The screen says this too. Someone listening must not travel to a bus stop for a bus that does not exist.
+        if (b.isDemo) this.add("demoDone");
+        return;
       }
     }
   }
