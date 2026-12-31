@@ -100,9 +100,11 @@ Also needed in production:
 
 `vercel.json` holds the region and the maintenance schedule. Each production build also updates the database and creates the admin account and, in demo mode, the sample buses.
 
-1. Import the repository and connect a PostgreSQL database, such as Neon from the Vercel Marketplace, which sets `DATABASE_URL`. Place it in Singapore, or change `regions` to match.
+1. Import the repository and connect a PostgreSQL database, such as Supabase or Neon from the Vercel Marketplace, which add the settings the app needs. Place it in Mumbai, or change `regions` to match.
 2. Set `APP_URL`, `DATA_ENCRYPTION_KEY`, `CRON_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `DEMO_MODE` for Production.
 3. Deploy.
+
+Supabase offers a web API over the same database. A migration closes every table to it, because the app never uses it and the tables hold passenger details. New tables need the same: `ALTER TABLE "Name" ENABLE ROW LEVEL SECURITY;`. A test checks this.
 
 The free plan runs the schedule at most every 15 minutes. That is enough for the demo. Real payments need the every-minute schedule, which requires a paid plan or another scheduler.
 

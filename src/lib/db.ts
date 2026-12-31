@@ -1,11 +1,12 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
+import { connection } from "./databaseUrl";
 import { env } from "./env";
 
 const g = globalThis as unknown as { __busxDb?: PrismaClient };
 
 function client() {
-  return (g.__busxDb ??= new PrismaClient({ adapter: new PrismaPg({ connectionString: env().DATABASE_URL }) }));
+  return (g.__busxDb ??= new PrismaClient({ adapter: new PrismaPg(connection(env().DATABASE_URL)) }));
 }
 
 /** Connects on first query rather than on import. */

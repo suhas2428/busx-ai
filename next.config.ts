@@ -5,7 +5,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   agentRules: false,
   experimental: { agentUpgrade: false },
-  outputFileTracingIncludes: { "/api/bookings/[id]/ticket": ["./src/server/ticket/fonts/*.ttf"] },
+  outputFileTracingIncludes: { "/*": ["./certs/*.pem"], "/api/bookings/[id]/ticket": ["./src/server/ticket/fonts/*.ttf"] },
   async headers() {
     return [{
       source: "/:path*",
