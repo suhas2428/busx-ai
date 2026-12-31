@@ -21,11 +21,11 @@ export function Announcer() {
     </>
   );
 }
-/** The assistant's latest words. */
+/** The assistant's latest words: always the ones being spoken. */
 export function ReplyText({ className = "", clamp }: { className?: string; clamp?: boolean }) {
-  const { journey } = useJourney();
-  const lang = journey?.reply.textLang ?? "en";
-  return <p lang={lang} dir={language(lang).dir} className={`${className} ${clamp && !className ? "max-h-24 overflow-y-auto" : ""}`} tabIndex={clamp && !className ? 0 : undefined}>{journey?.reply.text}</p>;
+  const { journey, saying } = useJourney();
+  const lang = saying?.lang ?? journey?.reply.textLang ?? "en";
+  return <p lang={lang} dir={language(lang).dir} className={`${className} ${clamp && !className ? "max-h-24 overflow-y-auto" : ""}`} tabIndex={clamp && !className ? 0 : undefined}>{saying?.text ?? journey?.reply.text}</p>;
 }
 export function Suggestions() {
   const { journey, act, busy } = useJourney();
@@ -88,13 +88,12 @@ export function Transcript({ className = "" }: { className?: string }) {
   );
 }
 export function VoiceNotice() {
-  const { notice, saying } = useJourney();
-  // Spoken asides are shown for anyone who cannot hear them. The voice has already said them, so they are not announced twice.
-  return notice ? <Notice tone="bad" live>{notice}</Notice> : saying ? <Notice>{saying}</Notice> : null;
+  const { notice } = useJourney();
+  return notice ? <Notice tone="bad" live>{notice}</Notice> : null;
 }
-/** What happens to the passenger's voice. Shown wherever the conversation can be started, before the browser asks for the microphone. */
+/** What happens to the passenger's voice. Shown wherever the conversation can be started. */
 export function VoicePrivacy({ className = "" }: { className?: string }) {
   const { langs, journey } = useJourney(), { prefs } = usePrefs();
   const server = langs.listen(journey?.context.language ?? prefs.language ?? "en") === "server";
-  return <p className={`text-soft ${className}`}>Your browser asks before the microphone is used. {server ? `Your voice is turned into text by ${langs.provider}.` : "Your voice is turned into text by your browser's speech service, which may send the audio to the browser's maker."} BUSX AI does not keep recordings. Say “stop listening” or press Escape at any time.</p>;
+  return <p className={`text-soft ${className}`}>{server ? `Your voice is turned into text by ${langs.provider}, and an online voice reads the replies.` : "Your voice is turned into text by your browser's speech service, which may send the audio to the browser's maker."} BUSX AI does not keep recordings. Say “stop listening” or press Escape at any time.</p>;
 }

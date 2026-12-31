@@ -72,7 +72,8 @@ export const bhashini: VoiceProvider = {
   async supports(task, from, to) { return (await find(task, from, to)) !== null; },
   async transcribe(wav, lang) {
     const r = await run("asr", lang, undefined, { audioFormat: "wav", samplingRate: 16000 }, { audio: [{ audioContent: wav }] });
-    return r.output?.[0]?.source?.trim() ?? "";
+    const text = r.output?.[0]?.source?.trim();
+    return text ? [text] : [];
   },
   async synthesize(text, lang, gender) {
     const voices = (await find("tts", lang))?.voices ?? [];

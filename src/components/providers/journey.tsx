@@ -9,7 +9,7 @@ import { api, messageOf } from "@/lib/api";
 import { screenFor } from "@/lib/screens";
 import type { Journey } from "@/server/conversation";
 import { LanguageService } from "@/voice/LanguageService";
-import { MicrophoneController } from "@/voice/MicrophoneController";
+import { MicrophoneController, type MicError } from "@/voice/MicrophoneController";
 import { SpeechRecognitionService, type HearError } from "@/voice/SpeechRecognitionService";
 import { SpeechSynthesisService } from "@/voice/SpeechSynthesisService";
 import { lastQuestion } from "@/voice/speakable";
@@ -22,14 +22,14 @@ interface Ctx {
   journey: Journey | null; phase: Phase; lines: Line[]; interim: string; notice: string | null; busy: boolean; paused: boolean;
   /** The hands-free conversation is on: it listens by itself after every reply. */
   live: boolean;
-  /** Words being spoken that are not part of a reply, such as the welcome before the microphone question. */
-  saying: string | null;
+  /** Words being spoken that are not in the reply on screen. The screen shows them instead, so eyes and ears always get the same. */
+  saying: { text: string; lang: LanguageCode } | null;
   /** Words the passenger wants to fix by typing. */
   draft: string | null; setDraft(t: string | null): void;
   open(o?: { greet?: boolean; language?: LanguageCode }): Promise<void>;
   act(a: ActionInput, o?: { said?: string; spoken?: boolean; stay?: boolean }): Promise<Journey | null>;
   say(text: string): Promise<void>;
-  /** Begins the hands-free conversation. The browser asks for the microphone the first time. */
+  /** Begins the hands-free conversation. It speaks at once, while the browser asks for the microphone if it has to. */
   start(): Promise<void>;
   /** Speaks something that happened outside the conversation, then listens again. */
   tell(key: string, english?: string, listenAfter?: boolean): Promise<void>;
@@ -61,7 +61,7 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [interim, setInterim] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
-  const [saying, setSaying] = useState<string | null>(null);
+  const [saying, setSaying] = useState<{ text: string; lang: LanguageCode } | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -74,14 +74,18 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
 
   const [v] = useState(() => {
     const mic = new MicrophoneController(), langs = new LanguageService();
-    return { mic, langs, ears: new SpeechRecognitionService(mic), mouth: new SpeechSynthesisService(langs), feel: new VoiceFeedbackManager() };
+    return { mic, door: new MicrophoneController(), langs, ears: new SpeechRecognitionService(mic), mouth: new SpeechSynthesisService(langs), feel: new VoiceFeedbackManager() };
   });
   // Callbacks that outlive a render read the newest values from here.
   const now = useRef({ prefs, path, journey, phase, busy, live: false });
   useEffect(() => { Object.assign(now.current, { prefs, path, journey, phase, busy }); });
   /** Every new thing said, heard or tapped takes a turn. Work belonging to an older turn stops by itself. */
   const turn = useRef(0);
-  const allowed = useRef(false), approval = useRef(false), asleep = useRef(false);
+  const allowed = useRef(false), approval = useRef(false), asleep = useRef(false), starting = useRef(false);
+  /** The browser's own microphone question, while it is still open. */
+  const asking = useRef<Promise<MicError | null> | null>(null), refusal = useRef<MicError | null>(null);
+  /** Why the last request failed, in the words on the screen. */
+  const problem = useRef("");
   /** What to do at the first touch, when the browser would not allow sound before one. */
   const waiting = useRef<(() => void) | null>(null);
   const setLive = useCallback((on: boolean) => { now.current.live = on; setLiveState(on); if (on) asleep.current = false; }, []);
@@ -99,17 +103,24 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
   const utter = useCallback(async (text: string, code: LanguageCode, as: Phase = "speaking"): Promise<boolean> => {
     const me = turn.current, p = now.current.prefs;
     if (!voiceOn()) return true;
-    let line = text, use = code;
-    if (!v.mouth.available(code)) {
-      // Silence would leave a blind passenger with nothing, so another voice explains it.
-      if (!now.current.live || code === "en" || !v.mouth.available("en")) return true;
-      line = `This device has no voice for ${language(code).name}. Say, speak in English, to change the language.`; use = "en";
-    }
-    setPhase(as); setPaused(false);
-    const r = await v.mouth.speak(line, use, { rate: p.speechRate, gender: p.voiceGender, voice: p.voiceName });
+    // Whatever is heard is what is shown.
+    const show = (line: string, use: LanguageCode) => setSaying(now.current.journey?.reply.text.includes(line) ? null : { text: line, lang: use });
+    let tick: ReturnType<typeof setInterval> | undefined;
+    const aloud = async (line: string, use: LanguageCode) => {
+      show(line, use); setPaused(false); setPhase("processing");
+      tick = setInterval(() => { if (now.current.live) v.feel.thinking(); }, 1600);
+      const r = await v.mouth.speak(line, use, { rate: p.speechRate, gender: p.voiceGender, voice: p.voiceName, started: () => { clearInterval(tick); if (me === turn.current) setPhase(as); } });
+      clearInterval(tick);
+      return r;
+    };
+    let r = v.mouth.available(code) ? await aloud(text, code) : "failed";
+    // Nothing at all can speak this language. Silence would leave a blind passenger with nothing, so English explains it.
+    if (r === "failed" && me === turn.current && now.current.live && code !== "en" && v.mouth.available("en")) r = await aloud(`This device has no voice for ${language(code).name}. Say, speak in English, to change the language.`, "en");
     if (me !== turn.current) return false;
+    setSaying(null);
     if (r === "blocked") {
-      setSaying(null);
+      // An open microphone lets some browsers play sound without a touch. If even that did not help, it is let go.
+      if (!asking.current) v.door.close();
       setPhase(resting(now.current.journey));
       waiting.current = () => { turn.current++; void utterRef.current(text, code, as).then((ok) => { if (ok) afterRef.current(); }); };
       return false;
@@ -120,39 +131,46 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
   /** Says one of the assistant's own phrases in the passenger's language, and shows it. */
   const aside = useCallback(async (key: string, english?: string, as?: Phase) => {
     const code = lang(), text = english ?? phrase(code, key);
-    setSaying(text);
-    const ok = await utter(text, english ? "en" : language(code).builtIn ? code : "en", as);
-    if (ok) setSaying(null);
-    return ok;
+    return utter(text, english ? "en" : language(code).builtIn ? code : "en", as);
   }, [lang, utter]);
 
   const sayRef = useRef<(h: { text: string; guesses?: string[]; confidence?: number }) => Promise<void>>(async () => undefined);
   const sleep = useCallback(async (spoken: boolean) => {
     setLive(false); asleep.current = true;
-    hush();
+    hush(); v.door.close();
     if (spoken) await aside("asleep");
-    setSaying(null);
     if (!now.current.live) setPhase(resting(now.current.journey));
-  }, [aside, hush, setLive]);
+  }, [v, aside, hush, setLive]);
 
   /** Listens until something is heard. Quiet, noise and lost connections do not end it: the passenger never has to find a button. */
   const listen = useCallback(async () => {
     const me = ++turn.current, mine = () => me === turn.current;
     const code = lang(), expect = now.current.journey?.reply.expect;
-    v.mouth.stop(); setInterim(""); setDraft(null); setSaying(null);
+    v.mouth.stop(); v.door.close(); setInterim(""); setDraft(null); setSaying(null);
     let quiet = 0, nudges = 0, troubles = 0, digits = "";
     const tone = async () => { v.feel.listening(); setPhase("listening"); /* The tone itself must not be heard as speech. */ await pause(180); };
-    await tone();
+    let refused = refusal.current;
+    if (asking.current) {
+      setPhase("allow");
+      // The question on the screen is easy to miss without seeing it. After a while it is mentioned, once.
+      const stuck = setTimeout(() => { if (mine() && asking.current) void aside("micIntro").then((ok) => { if (ok && mine() && asking.current) setPhase("allow"); }); }, 6000);
+      refused = await asking.current;
+      clearTimeout(stuck);
+      if (!mine()) return;
+      v.mouth.stop();
+    }
+    if (!refused) await tone();
     while (mine()) {
       const t0 = performance.now();
       try {
+        if (refused) throw Object.assign(new Error(refused), { mic: refused });
         setPhase("listening");
-        const h = await v.ears.listen(v.langs.listen(code), code, { interim: (t) => { if (mine()) { setInterim(t); setNotice(null); } }, thinking: () => { if (mine()) setPhase("processing"); } }, digits || expect === "digits" ? 1800 : expect === "name" ? 1300 : 900);
+        const h = await v.ears.listen(v.langs.listen(code), code, { interim: (t) => { if (mine()) { setInterim(t); setNotice(null); } }, thinking: () => { if (mine()) setPhase("processing"); } }, digits || expect === "digits" ? 1800 : expect === "name" ? 1300 : 900, !now.current.journey?.context.languageSet);
         if (!mine()) return;
         v.mic.close(); setInterim(""); setNotice(null);
         if (expect === "digits") {
           // People give a phone number in groups, with pauses. Keep the groups until there are ten digits.
-          const more = spokenDigits(h.text, code);
+          const more = h.guesses.map((g) => spokenDigits(g, code)).reduce((a, b) => (b.length > a.length ? b : a), "");
           if (more && (digits + more).length < 10) { digits += more; v.feel.heard(); setInterim(digits.split("").join(" ")); continue; }
           if (more && digits) return void (await sayRef.current({ text: digits + more }));
         }
@@ -179,6 +197,11 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
             await tone();
           }
           continue;
+        }
+        if (why === "service" && v.langs.listen(code) === "server") {
+          // The online listener failed. If the browser can listen too, it takes over from the next answer.
+          v.langs.failed("listen");
+          if (v.langs.listen(code) === "browser") { if (!(await aside("sorry")) || !mine()) return; await tone(); continue; }
         }
         const key = HEAR_HELP[why] ?? "noNet";
         setNotice(phrase(code, key)); setPhase("error"); v.feel.error();
@@ -250,18 +273,20 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
       return j;
     } catch (e) {
       setBusy(false); now.current.busy = false;
-      setPhase("error"); setNotice(messageOf(e)); v.feel.error();
+      problem.current = messageOf(e);
+      setPhase("error"); setNotice(problem.current); v.feel.error();
       return null;
     } finally { clearInterval(tick); }
   }, [v, add, show, setPrefs, hush]);
 
   const open = useCallback(async (o: { greet?: boolean; language?: LanguageCode } = {}) => {
     const j = await send({ greet: o.greet ?? false, language: o.language ?? now.current.prefs.language ?? undefined }, { stay: !now.current.path.startsWith("/book") });
-    if (!j) { if (now.current.live) { await utter("I could not reach the service. Touch the screen to try again.", "en", "error"); waiting.current = () => void openRef.current(o); } return; }
+    if (!j) { if (now.current.live) { await utter(`${problem.current} Touch the screen to try again.`, "en", "error"); waiting.current = () => void openRef.current(o); } return; }
     // After a reload the conversation picks itself up again, if the passenger had it on.
+    await v.langs.ready();
     if (allowed.current && now.current.prefs.voiceStarted && now.current.prefs.handsFree) setLive(true);
     void speak(j, o.greet ? "greeting" : "speaking");
-  }, [send, speak, utter, setLive]);
+  }, [v, send, speak, utter, setLive]);
 
   useEffect(() => { openRef.current = open; }, [open]);
 
@@ -273,7 +298,7 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
       // The payment screen speaks next, once it has started the payment that was approved aloud.
       if (!approval.current) void speak(j);
     } else if (!was && now.current.live) {
-      if (await utter("Something went wrong, and that answer was not saved. Please say it again.", "en", "error")) after();
+      if (await utter(problem.current, "en", "error") && !refusal.current) after();
     }
     return j;
   }, [send, speak, add, utter, after]);
@@ -286,39 +311,41 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
     sayRef.current = async (h) => { await act({ type: "text", text: h.text.slice(0, 500), guesses: h.guesses?.slice(0, 5).map((g) => g.slice(0, 500)), confidence: h.confidence, spoken: true }, { said: h.text, spoken: true }); };
   }, [act]);
 
+  /** Opens the microphone. The first time, the browser puts its own question to the passenger. */
+  const request = useCallback(() => {
+    if (allowed.current || asking.current) return;
+    refusal.current = null;
+    asking.current = (async () => {
+      // Nothing is held open once the page has been touched: sound is free by then.
+      const touched = navigator.userActivation?.hasBeenActive ?? false, problem = await v.door.ask();
+      if (touched || problem) v.door.close();
+      return problem;
+    })();
+    void asking.current.then((problem) => {
+      asking.current = null; refusal.current = problem;
+      allowed.current = !problem;
+      if (problem) return;
+      setPrefs({ voiceStarted: true });
+      // Safari and Firefox let a page speak as soon as it has the microphone, so the greeting is tried again.
+      const f = waiting.current;
+      if (f) { waiting.current = null; f(); } else if (!now.current.live) v.door.close();
+    });
+  }, [v, setPrefs]);
+
   const start = useCallback(async () => {
-    if (now.current.busy) return;
+    if (now.current.busy || starting.current) return;
+    starting.current = true;
     hush(); setNotice(null); waiting.current = null;
-    // Someone who has done this before goes straight to the conversation.
-    if (!allowed.current && now.current.prefs.voiceStarted) allowed.current = (await MicrophoneController.permission()) === "granted";
+    await v.langs.ready();
+    starting.current = false;
     if (voiceOn()) {
       setLive(now.current.prefs.handsFree);
-      if (v.langs.listen(lang()) && !allowed.current) {
-        const me = turn.current;
-        // The reason comes first, spoken inside the tap itself, so the browser's own question is no surprise to someone who cannot see it.
-        const ok = await aside("micIntro", undefined, "greeting");
-        if (me !== turn.current) return;
-        if (!ok) { waiting.current = () => void startRef.current(); return; }
-        setPhase("processing");
-        const problem = await MicrophoneController.ask();
-        if (me !== turn.current) return;
-        if (problem) {
-          setLive(false); asleep.current = true;
-          setNotice(phrase(lang(), HEAR_HELP[problem] ?? "micMissing"));
-          await aside(HEAR_HELP[problem] ?? "micMissing", undefined, "error");
-          if (me !== turn.current) return;
-          const kept = phrase(lang(), HEAR_HELP[problem] ?? "micMissing");
-          if (!now.current.journey) { await open({ greet: true }); setNotice(kept); } else setPhase(resting(now.current.journey));
-          return;
-        }
-        allowed.current = true;
-        setPrefs({ voiceStarted: true });
-      }
+      if (v.langs.listen(lang())) request();
     }
     // After "stop listening" the last reply was a goodbye, so the open question is asked instead.
     if (now.current.journey?.reply.effect === "pause") await act({ type: "command", name: "refresh" });
     else if (now.current.journey) void speak(now.current.journey); else await open({ greet: true });
-  }, [v, lang, hush, aside, open, act, speak, setLive, setPrefs]);
+  }, [v, lang, hush, open, act, speak, setLive, request]);
   useEffect(() => { startRef.current = start; }, [start]);
 
   const quiet = useCallback(() => { hush(); if (["listening", "speaking", "greeting"].includes(now.current.phase)) setPhase(resting(now.current.journey)); }, [hush]);
@@ -327,7 +354,7 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
     if (now.current.phase === "listening") return void sleep(false);
     // With hands-free off, or a screen reader speaking, each press hears one answer.
     if (allowed.current && now.current.journey) { if (now.current.prefs.handsFree && voiceOn()) setLive(true); return void listen(); }
-    if (!voiceOn() && now.current.journey) return void MicrophoneController.ask().then((p) => { if (p) { setNotice(phrase(lang(), HEAR_HELP[p] ?? "micMissing")); setPhase("error"); } else { allowed.current = true; void listen(); } });
+    if (!voiceOn() && now.current.journey) return void MicrophoneController.ask().then((p) => { if (p) { setNotice(phrase(lang(), HEAR_HELP[p] ?? "micMissing")); setPhase("error"); } else { allowed.current = true; refusal.current = null; void listen(); } });
     void start();
   }, [listen, sleep, start, setLive, lang]);
   const replay = useCallback(() => { hush(); const j = now.current.journey; if (j?.reply.effect === "pause") void act({ type: "command", name: "refresh" }); else if (j) void speak(j); }, [speak, hush, act]);
@@ -348,7 +375,7 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
     window.speechSynthesis?.addEventListener?.("voiceschanged", on);
     // Nothing listens or talks while the page is hidden. Coming back asks the open question again.
     const seen = () => {
-      if (document.hidden) { if (["listening", "speaking", "greeting", "error"].includes(now.current.phase)) { hush(); setPhase(resting(now.current.journey)); } return; }
+      if (document.hidden) { v.door.close(); if (["listening", "speaking", "greeting", "error"].includes(now.current.phase)) { hush(); setPhase(resting(now.current.journey)); } return; }
       const j = now.current.journey;
       if (now.current.live && j && !now.current.busy && talks(now.current.path)) { hush(); void utter(lastQuestion(j.reply.text), j.reply.textLang).then((ok) => { if (ok) afterRef.current(); }); }
     };
@@ -360,6 +387,8 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
       if (asleep.current && voiceOn()) void startRef.current();
     };
     const free = (e: Event) => !(e.target as Element | null)?.closest?.(CONTROLS);
+    // Any press at all, even on a button, lets the voice speak by itself from then on.
+    const prime = () => { if (voiceOn()) v.mouth.prime(); };
     const click = (e: MouseEvent) => { if (free(e) && !getSelection()?.toString()) touch(); };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape" && now.current.live && talks(now.current.path)) return void sleep(false);
@@ -367,11 +396,11 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
     };
     // Someone typing in a form is not interrupted, and the room is not taken for an answer.
     const typing = () => { if (now.current.phase === "listening") { hush(); setPhase(resting(now.current.journey)); } };
-    document.addEventListener("visibilitychange", seen); document.addEventListener("click", click); document.addEventListener("keydown", key); document.addEventListener("input", typing);
+    document.addEventListener("visibilitychange", seen); document.addEventListener("click", prime, true); document.addEventListener("keydown", prime, true); document.addEventListener("click", click); document.addEventListener("keydown", key); document.addEventListener("input", typing);
     return () => {
       window.speechSynthesis?.removeEventListener?.("voiceschanged", on);
-      document.removeEventListener("visibilitychange", seen); document.removeEventListener("click", click); document.removeEventListener("keydown", key); document.removeEventListener("input", typing);
-      v.mouth.stop(); v.ears.cancel(); v.mic.close();
+      document.removeEventListener("visibilitychange", seen); document.removeEventListener("click", prime, true); document.removeEventListener("keydown", prime, true); document.removeEventListener("click", click); document.removeEventListener("keydown", key); document.removeEventListener("input", typing);
+      v.mouth.stop(); v.ears.cancel(); v.mic.close(); v.door.close();
     };
   }, [v, hush, utter, sleep]);
   // Leaving the assistant's screens closes the microphone. Coming back opens it again.
@@ -379,11 +408,11 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const was = talks(before.current), is = talks(path);
     before.current = path;
-    if (was && !is) { hush(); setPhase(resting(now.current.journey)); waiting.current = null; }
+    if (was && !is) { hush(); v.door.close(); setPhase(resting(now.current.journey)); waiting.current = null; }
     else if (!is || !now.current.live || !now.current.journey || now.current.busy) return;
     else if (!was) void speak(now.current.journey);
     else if (["idle", "confirm", "done"].includes(now.current.phase)) after();
-  }, [path, hush, speak, after]);
+  }, [v, path, hush, speak, after]);
 
   const code = journey?.context.language ?? prefs.language ?? "en";
   const canSpeak = voices > 0 && !prefs.textOnly && !prefs.screenReader && v.mouth.available(journey?.reply.textLang ?? code);

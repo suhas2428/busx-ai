@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { usePrefs } from "@/components/providers/prefs";
 import type { Phase } from "@/voice/VoiceFeedbackManager";
 
-const COLOR: Record<Phase, string> = { idle: "var(--edge)", greeting: "var(--accent-ink)", listening: "var(--accent-ink)", processing: "var(--blue-ink)", speaking: "var(--blue-ink)", confirm: "var(--warn-ink)", error: "var(--bad-ink)", done: "var(--ok-ink)" };
+const COLOR: Record<Phase, string> = { idle: "var(--edge)", allow: "var(--warn-ink)", greeting: "var(--accent-ink)", listening: "var(--accent-ink)", processing: "var(--blue-ink)", speaking: "var(--blue-ink)", confirm: "var(--warn-ink)", error: "var(--bad-ink)", done: "var(--ok-ink)" };
 
 /**
  * The route line. At rest it is a road between two stops. When someone speaks it becomes their voice.

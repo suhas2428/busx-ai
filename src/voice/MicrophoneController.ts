@@ -13,13 +13,13 @@ export class MicrophoneController {
     try { return (await navigator.permissions.query({ name: "microphone" as PermissionName })).state; } catch { return "unknown"; }
   }
 
-  /** Shows the browser's own permission question, then lets go of the microphone at once. */
-  static async ask(): Promise<MicError | null> {
-    const m = new MicrophoneController();
-    try { await m.open(); return null; } catch (e) { return (e as { mic?: MicError }).mic ?? "busy"; } finally { m.close(); }
+  /** Lets the browser ask its own question, if it has to. The microphone stays open until `close`, but nothing is recorded. */
+  async ask(): Promise<MicError | null> {
+    try { await this.grab(); return null; } catch (e) { return (e as { mic?: MicError }).mic ?? "busy"; }
   }
+  static async ask() { const m = new MicrophoneController(), r = await m.ask(); m.close(); return r; }
 
-  async open() {
+  private async grab() {
     if (this.stream) return;
     if (!MicrophoneController.supported()) throw Object.assign(new Error("No microphone support"), { mic: "unsupported" as MicError });
     try {
@@ -29,12 +29,17 @@ export class MicrophoneController {
       const n = (e as DOMException).name;
       throw Object.assign(new Error(n), { mic: (n === "NotAllowedError" || n === "SecurityError" ? "denied" : n === "NotFoundError" ? "missing" : "busy") as MicError });
     }
+  }
+  async open() {
+    await this.grab();
+    if (this.ctx) return;
     this.ctx = new AudioContext();
-    if (this.ctx.state === "suspended") await this.ctx.resume();
+    // Before the first touch some browsers leave this waiting for ever.
+    if (this.ctx.state === "suspended") await Promise.race([this.ctx.resume(), new Promise((r) => setTimeout(r, 1000))]);
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 512;
     this.data = new Uint8Array(this.analyser.fftSize);
-    this.ctx.createMediaStreamSource(this.stream).connect(this.analyser);
+    this.ctx.createMediaStreamSource(this.stream!).connect(this.analyser);
   }
 
   /** Loudness from 0 to 1. */
@@ -55,27 +60,29 @@ export class MicrophoneController {
     this.analyser!.connect(tap);
     this.node = tap;
     const chunks: Float32Array[] = [];
-    let noise = 0.004, spoke = false, last = performance.now();
+    const gate = new SpeechGate();
+    let spoke = false, last = performance.now(), dead: ReturnType<typeof setTimeout> | undefined;
     const start = last;
     try {
       return await new Promise<string | null>((resolve) => {
         const end = (keep: boolean) => resolve(keep ? toWav(chunks, ctx.sampleRate) : null);
+        // No sound data at all means the microphone never started.
+        dead = setTimeout(() => { if (!chunks.length) end(false); }, limits.waitMs + 1000);
         signal.addEventListener("abort", () => end(false), { once: true });
         tap.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
           const now = performance.now();
           let s = 0;
           for (const x of data) s += x * x;
           const rms = Math.sqrt(s / data.length);
-          if (rms > Math.max(0.012, noise * 3)) { if (!spoke) onSpeech(); spoke = true; last = now; }
-          else noise = noise * 0.95 + rms * 0.05;
+          if (gate.hears(rms)) { if (!spoke) onSpeech(); spoke = true; last = now; }
           chunks.push(data);
           // Keep a short lead-in so the first sound is not cut off.
-          if (!spoke) while (chunks.length > (ctx.sampleRate * 0.4) / data.length) chunks.shift();
+          if (!spoke) while (chunks.length > (ctx.sampleRate * 0.8) / data.length) chunks.shift();
           if (!spoke && now - start > limits.waitMs) end(false);
           else if (spoke && (now - last > limits.silenceMs || now - start > limits.maxMs)) end(true);
         };
       });
-    } finally { this.analyser?.disconnect(); tap.port.onmessage = null; this.node = null; }
+    } finally { clearTimeout(dead); this.analyser?.disconnect(); tap.port.onmessage = null; this.node = null; }
   }
 
   close() {
@@ -83,6 +90,19 @@ export class MicrophoneController {
     this.node?.disconnect();
     void this.ctx?.close().catch(() => undefined);
     this.stream = null; this.ctx = null; this.analyser = null; this.node = null;
+  }
+}
+
+/** Tells a voice from the room. A bus engine is loud but steady, so the quietest moment of the last two seconds is taken as the room. */
+export class SpeechGate {
+  private recent: number[] = [];
+  private loud = 0;
+  hears(rms: number): boolean {
+    this.recent.push(rms);
+    if (this.recent.length > 48) this.recent.shift();
+    // A click or a bump is over in one block. Speech is not.
+    this.loud = rms > Math.max(0.01, Math.min(...this.recent) * 2.5) ? this.loud + 1 : 0;
+    return this.loud >= 2;
   }
 }
 

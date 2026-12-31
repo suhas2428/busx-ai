@@ -16,4 +16,4 @@ export function proxy(req: NextRequest) {
   res.headers.set("content-security-policy", csp);
   return res;
 }
-export const config = { matcher: [{ source: "/((?!api|_next/static|_next/image|icon.svg|pcm-worklet.js|manifest.webmanifest).*)", missing: [{ type: "header", key: "next-router-prefetch" }] }] };
+export const config = { matcher: [{ source: "/((?!api|_next/static|_next/image|icon.svg|icon-192.png|icon-512.png|apple-icon.png|pcm-worklet.js|manifest.webmanifest).*)", missing: [{ type: "header", key: "next-router-prefetch" }] }] };

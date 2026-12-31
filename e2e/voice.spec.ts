@@ -3,18 +3,18 @@ import type { Page } from "@playwright/test";
 
 test.use({ launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
 /** One touch on an empty part of the page. Nothing after this presses anything. */
-const touch = (page: Page) => page.locator("h1").first().click();
-const start = async (page: Page) => { await page.goto("/"); await touch(page); await page.waitForURL("**/assistant"); };
+const touch = (page: Page) => page.locator("body").click({ position: { x: 5, y: 300 } });
+/** Opening the app is all it takes. */
+const start = async (page: Page) => { await page.goto("/"); await page.waitForURL("**/assistant"); };
 const heardAloud = (page: Page, text: string | RegExp) => expect.poll(async () => (await speech(page).log()).spoken.join(" "), { timeout: 15_000 }).toMatch(text);
 
-test("a blind passenger books a whole ticket after one touch, by ear alone", async ({ page }) => {
+test("a blind passenger opens the app and books a whole ticket by ear alone", async ({ page }) => {
   test.setTimeout(90_000);
-  await fakeSpeech(page, { needsTouch: true }); await prefs(page, { language: null }); await page.goto("/");
+  await fakeSpeech(page); await prefs(page, { language: null }); await start(page);
   const s = speech(page);
-  expect((await s.log()).listens).toBe(0);
-  await touch(page);
-  // Why the microphone is needed is said before the browser asks for it, and before anything listens.
-  await heardAloud(page, /use the microphone/); await heardAloud(page, /Which language/);
+  // Nothing is said about permission. The first words are the welcome.
+  await heardAloud(page, /Which language/);
+  expect((await s.log()).spoken[0]).toMatch(/^Hello! Welcome/); expect((await s.log()).spoken.join(" ")).not.toMatch(/Allow|microphone/);
   await s.hear("English");
   await s.hear(`I want to go from Chennai to Bengaluru on ${day().words} night for one person`);
   await s.hear("S", 0.5, ["yes"]);
@@ -47,7 +47,7 @@ test("a blind passenger books a whole ticket after one touch, by ear alone", asy
   expect((await s.log()).overlap).toBe(false);
 });
 
-test("a returning passenger is spoken to without touching anything", async ({ page }) => {
+test("the conversation picks itself up after a reload", async ({ page }) => {
   await page.context().grantPermissions(["microphone"]);
   await fakeSpeech(page); await prefs(page, { voiceStarted: true }); await page.goto("/");
   await page.waitForURL("**/assistant");
@@ -64,7 +64,7 @@ test("when the browser holds back sound, the first touch or key starts the talki
   await fakeSpeech(page, { needsTouch: true }); await prefs(page, { voiceStarted: true }); await page.goto("/assistant");
   await expect(page.getByText("Welcome to BUSX AI").first()).toBeVisible();
   expect((await speech(page).log()).spoken).toEqual([]);
-  await page.keyboard.press("Space");
+  await touch(page);
   await heardAloud(page, /Welcome to Bus X/);
   await speech(page).waitListening();
 });
@@ -160,7 +160,7 @@ test("works in a browser with no speech support at all", async ({ page }) => {
 
 test("text-only mode is silent", async ({ page }) => {
   await fakeSpeech(page); await prefs(page, { textOnly: true });
-  await page.goto("/"); await page.getByRole("button", { name: "Start My Journey" }).click(); await page.waitForURL("**/assistant");
+  await page.goto("/"); expect(new URL(page.url()).pathname).toBe("/"); await page.getByRole("button", { name: "Start My Journey" }).click(); await page.waitForURL("**/assistant");
   await expect(page.getByRole("list", { name: "Conversation so far" })).toContainText("BUSX AI");
   const log = await speech(page).log();
   expect(log.spoken).toEqual([]); expect(log.listens).toBe(0);

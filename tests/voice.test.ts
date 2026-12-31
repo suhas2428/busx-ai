@@ -1,10 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActionSchema, type ActionInput } from "@/conversation/context";
 import { PHRASES } from "@/conversation/phrases";
-import { parseRules, soundsLikeNumber } from "@/conversation/nlu/rules";
+import { backToEnglish } from "@/conversation/nlu/english";
+import { normalise } from "@/conversation/nlu/lexicon";
+import { parseRules, soundsLikeNumber, spokenDigits } from "@/conversation/nlu/rules";
 import { guessCity } from "@/domain/cities";
 import { db } from "@/lib/db";
 import { converse, openJourney } from "@/server/conversation";
+import { inDevanagari } from "@/voice/borrow";
+import { SpeechGate } from "@/voice/MicrophoneController";
 import { lastQuestion, rankVoices, speakable } from "@/voice/speakable";
 import { inDays, newUser } from "./helpers";
 
@@ -92,5 +96,80 @@ describe("booking without seeing the screen", () => {
     expect((await act({ type: "text", text: "pay now", confidence: 0.2, spoken: true })).reply.effect).toBeUndefined();
     expect((await say("pay now")).reply.effect).toBe("openCheckout");
     expect(await db.payment.count({ where: { booking: { userId: u.id } } })).toBe(0);
+  });
+});
+
+describe("English said in another script", () => {
+  const read = (text: string, lang: string, step = "PREFERENCES") => parseRules({ text, step: step as "TIME", lang: lang as "ta", today: "2026-06-10" });
+  it.each([["நோ நீட்", "ta"], ["நோ", "ta"], ["नो नीड", "hi"], ["నో నీడ్", "te"], ["ನೋ ನೀಡ್", "kn"], ["നോ നീഡ്", "ml"], ["নো নিড", "bn"], ["no need", "ta"], ["vendaam", "ta"]])("%s means no", (t, l) => { expect(read(t, l).no).toBe(true); expect(read(t, l).yes).toBeUndefined(); });
+  it.each([["எஸ்", "ta"], ["यस", "hi"], ["యస్", "te"], ["ಯೆಸ್", "kn"], ["ইয়েস", "bn"]])("%s means yes", (t, l) => expect(read(t, l).yes).toBe(true));
+  it("reads mixed sentences", () => {
+    const r = read("சென்னை டு பெங்களூரு டுமாரோ ஈவினிங்", "ta", "SOURCE");
+    expect(r.source).toEqual(["chennai"]); expect(r.destination).toEqual(["bengaluru"]); expect(r.date).toBe("2026-06-11"); expect(r.time?.label).toBe("evening");
+    expect(read("விண்டோ சீட்", "ta").prefs?.window).toBe(true);
+    expect(spokenDigits("நைன் எய்ட் டபுள் செவன்", "ta")).toBe("9877");
+  });
+  it("leaves the assistant's own phrases alone", () => {
+    for (const [l, p] of Object.entries(PHRASES)) if (l !== "en") for (const [k, v] of Object.entries(p!)) for (const w of normalise(v).split(" ")) expect(["yes", "no", "pay now", "cancel", "first", "second", "third", "tomorrow"], `${l} ${k} ${w}`).not.toContain(backToEnglish(w, l as "ta"));
+  });
+});
+
+describe("a voice for every language", () => {
+  it("writes Tamil in Hindi letters, with its soft sounds", () => {
+    expect(inDevanagari("வணக்கம்", "ta")).toBe("वणक्कम्"); expect(inDevanagari("எங்கிருந்து", "ta")).toBe("एंगिरुंदु".replace("एं", "एङ्").replace("रुं", "रुन्"));
+    expect(inDevanagari("Option 1: 900", "ta")).toBe("Option 1: 900");
+  });
+  it.each(Object.keys(PHRASES).filter((l) => l !== "en"))("%s has nothing left that a Hindi voice cannot read", (l) => { for (const p of Object.values(PHRASES[l as "ta"]!)) expect(inDevanagari(p, l as "ta").replace(/[\u0900-\u097f\u0020-\u007e\u2010-\u203a₹]/g, "")).toBe(""); });
+  it("tells a voice from a steady engine", () => {
+    const engine = new SpeechGate(); expect(Array.from({ length: 60 }, (_, i) => engine.hears(0.06 + (i % 3) * 0.01)).some(Boolean)).toBe(false);
+    expect([0.25, 0.3, 0.28].map((x) => engine.hears(x))).toEqual([false, true, true]);
+    const quiet = new SpeechGate(); quiet.hears(0.002); expect(quiet.hears(0.2)).toBe(false); expect(quiet.hears(0.002)).toBe(false); quiet.hears(0.05); expect(quiet.hears(0.05)).toBe(true);
+  });
+});
+
+describe("Whisper", () => {
+  const reply = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
+  const calls: { model: string; url: string; body: { providerOptions?: { openai: Record<string, unknown> }; text?: string; voice?: string; language?: string }; auth: string | null }[] = [];
+  const answer = (by: Record<string, () => Response>) => vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    const h = new Headers(init.headers), model = h.get("ai-model-id")!;
+    calls.push({ model, url, body: JSON.parse(init.body as string), auth: h.get("authorization") });
+    return by[model]();
+  }));
+  let w: typeof import("@/server/voice/whisper");
+  beforeEach(async () => { calls.length = 0; await db.serviceHealth.deleteMany({ where: { service: { startsWith: "voice-" } } }); vi.resetModules(); vi.stubEnv("AI_GATEWAY_API_KEY", "test-key"); w = await import("@/server/voice/whisper"); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  it("asks two listeners and offers both answers", async () => {
+    answer({ "openai/whisper-1": () => reply({ text: "நோ நீட்" }), "openai/gpt-transcribe": () => reply({ text: "No need." }) });
+    expect(await w.whisper.transcribe("UklGRg==", "ta")).toEqual(["நோ நீட்", "No need."]);
+    const first = calls.find((c) => c.model === "openai/whisper-1")!;
+    expect(first.url).toBe("https://ai-gateway.vercel.sh/v4/ai/transcription-model"); expect(first.auth).toBe("Bearer test-key");
+    expect(first.body.providerOptions!.openai).toMatchObject({ language: "ta", temperature: 0 }); expect(first.body.providerOptions!.openai.prompt).toContain("சென்னை");
+  });
+  it("does not assume a language that has not been chosen", async () => {
+    answer({ "openai/whisper-1": () => reply({ text: "தமிழ்" }), "openai/gpt-transcribe": () => reply({ text: "Tamil" }) });
+    await w.whisper.transcribe("UklGRg==", "en", true);
+    for (const c of calls) expect(Object.keys(c.body.providerOptions!.openai)).not.toEqual(expect.arrayContaining(["language"]));
+  });
+  it("hears nothing in silence", async () => {
+    answer({ "openai/whisper-1": () => reply({ text: "Thank you for watching!" }), "openai/gpt-transcribe": () => reply({ text: "" }) });
+    expect(await w.whisper.transcribe("UklGRg==", "en")).toEqual([]);
+    expect(w.heardNothing(w.hint("ta").slice(0, 60), w.hint("ta"))).toBe(true);
+    for (const t of ["no", "yes", "Chennai", "you choose", "சென்னை"]) expect(w.heardNothing(t, w.hint("ta")), t).toBe(false);
+  });
+  it("goes on with one listener, and steps aside when the account is refused", async () => {
+    answer({ "openai/whisper-1": () => reply({ error: "x" }, 500), "openai/gpt-transcribe": () => reply({ text: "yes" }) });
+    expect(await w.whisper.transcribe("UklGRg==", "en")).toEqual(["yes"]);
+    expect(await w.whisper.supports("asr", "ta")).toBe(true);
+    answer({ "openai/whisper-1": () => reply({}, 402), "openai/gpt-transcribe": () => reply({}, 402) });
+    await expect(w.whisper.transcribe("UklGRg==", "en")).rejects.toMatchObject({ status: 503 });
+    expect(await w.whisper.supports("asr", "ta")).toBe(false);
+  });
+  it("speaks in the right language, and keeps only sentences that hold nothing personal", async () => {
+    answer({ "google/gemini-3.8-flash-lite-tts": () => reply({ audio: "UklGRg==" }) });
+    const fixed = PHRASES.ta!.askFrom;
+    await w.whisper.synthesize(fixed, "ta", "female"); await w.whisper.synthesize(fixed, "ta", "female"); expect(calls).toHaveLength(1);
+    expect(calls[0].body).toMatchObject({ text: fixed, language: "ta-IN", voice: "Kore" });
+    await w.whisper.synthesize("Asha Rao", "ta", "female"); await w.whisper.synthesize("Asha Rao", "ta", "female"); expect(calls).toHaveLength(3);
   });
 });

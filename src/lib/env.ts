@@ -9,6 +9,7 @@ const Env = z.object({
   CRON_SECRET: opt,
   DEMO_MODE: z.string().optional().transform((v) => v === "true"),
   ANTHROPIC_API_KEY: opt, ANTHROPIC_MODEL: opt,
+  AI_GATEWAY_API_KEY: opt,
   BHASHINI_USER_ID: opt, BHASHINI_API_KEY: opt, BHASHINI_PIPELINE_ID: opt,
   RAZORPAY_KEY_ID: opt, RAZORPAY_KEY_SECRET: opt, RAZORPAY_WEBHOOK_SECRET: opt,
   BUS_PROVIDER_URL: opt, BUS_PROVIDER_API_KEY: opt,

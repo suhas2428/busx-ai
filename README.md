@@ -61,12 +61,13 @@ POST /api/voice/conversation ─► conversation engine ─► booking service �
         └── reply + screen state                                              └► messages
 ```
 
-- **Hands-free from the first touch.** Browsers allow no sound or microphone until the page is touched once and the microphone is allowed. After that the assistant speaks, plays a tone and listens on every booking screen, through silence and lost connections, until it hears "stop listening". On later visits it starts by itself where the browser permits.
+- **Opening the app starts the conversation.** The assistant speaks, plays a tone and listens on every booking screen, through silence and lost connections, until it hears "stop listening". Two things belong to the browser and cannot be skipped by any website: its own microphone question, once per device, and in some browsers one touch before the first sound. An app installed on the home screen may speak without that touch.
+- **What is heard is what is shown.** If a device has no voice for a language, a Hindi voice reads the same words written in Hindi letters.
+- **Two listeners.** Whisper and a second recogniser hear each answer, and the one that fits the question is used. English words written in Indian scripts, such as "நோ நீட்" for "no need", are understood. If the online service fails, the browser's own speech takes over.
 - **Heard twice before it is refused.** The recogniser's other guesses are checked against the question that was asked, and anything unusable is repeated back with the choices.
 - **Only "pay now" pays.** Said aloud after hearing the total. "Yes", typed words and reloads never start a payment.
 - **One engine for every input.** Voice, text and buttons send the same actions, so any screen can continue any conversation.
 - **The language model only interprets words.** It returns a structured guess, which is validated. It cannot hold seats, pay or cancel.
-- **Paying takes a press.** Saying "pay now" only moves focus to the Pay button.
 - **A booking is confirmed only after** the server has verified the payment *and* the bus partner has accepted the seats. If the partner refuses, a refund starts.
 - **Providers are replaceable.** Speech, buses, payments and messages each sit behind an interface with a live and a demo adapter.
 
@@ -86,7 +87,8 @@ Set `DEMO_MODE="false"`. A service without credentials then reports an error ins
 | --- | --- | --- |
 | Bus inventory | `BUS_PROVIDER_URL`, `BUS_PROVIDER_API_KEY` | A contract with an inventory partner. Map its fields in `src/server/bus/http.ts`, and match its city and stop IDs. |
 | Razorpay | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | A webhook to `/api/payments/webhook` for `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed` |
-| BHASHINI | `BHASHINI_USER_ID`, `BHASHINI_API_KEY`, `BHASHINI_PIPELINE_ID` | An approved account. Until then the browser's own speech is used, which may send audio to the browser's maker. |
+| Whisper and voices (Vercel AI Gateway) | None on Vercel, or `AI_GATEWAY_API_KEY` elsewhere | Credit on the Vercel team's AI Gateway. Audio goes to OpenAI and reply text to Google, and is not stored here. Without it the browser's own speech is used, which may send audio to the browser's maker. `GET /api/voice/check?language=ta` shows whether it works. Daily limits for the whole site are in the two `src/app/api/voice` routes. |
+| BHASHINI | `BHASHINI_USER_ID`, `BHASHINI_API_KEY`, `BHASHINI_PIPELINE_ID` | An approved account. Adds translation, and speech for the languages Whisper does not cover. |
 | Claude | `ANTHROPIC_API_KEY` | For free-form speech. Without it, built-in rules handle common phrases. The default model needs 30-day data retention on the account. |
 | WhatsApp Cloud API | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` | An approved ticket template |
 | SMS (MSG91) | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` | DLT registration |

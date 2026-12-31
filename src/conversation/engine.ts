@@ -1,5 +1,5 @@
 import { city, cityName, findCities } from "@/domain/cities";
-import { language, LANGUAGES } from "@/domain/languages";
+import { language, LANGUAGES, type LanguageCode } from "@/domain/languages";
 import { AMENITY_LABEL, BUS_TYPE_LABEL, FACILITY_LABEL, duration, formatDate, formatTime, minutesOfDay } from "@/domain/format";
 import { inRange, TIME_RANGES, type PassengerInput, type SeatInfo, type Trip, type TripPreferences } from "@/domain/types";
 import { AppError } from "@/lib/errors";
@@ -7,6 +7,7 @@ import type { BookingView } from "@/server/booking/view";
 import { normalisePhone } from "@/server/booking/validation";
 import { clearSearch, clearSelection, missingField, newContext, stepOf, type Action, type BookingContext, type Chip, type Reply, type Step } from "./context";
 import { daysBetween } from "./nlu/dates";
+import { backToEnglish } from "./nlu/english";
 import { lexicon, normalise } from "./nlu/lexicon";
 import { parseNumber, parseRules, soundsLikeNumber, spokenDigits } from "./nlu/rules";
 import type { Nlu } from "./nlu/types";
@@ -34,8 +35,10 @@ export interface EngineDeps {
 
 const rupee = (p: number) => String(Math.round(p / 100));
 const letters = (s: string) => s.split("").join(" ");
+/** English in another script counts as approval only when "pay now" is all that was said. */
+function clear(text: string, lang: LanguageCode) { const t = normalise(text), en = backToEnglish(t, lang); return en === t || /^(?:(?:yes|okay) )?pay(?: now)?$/.test(en); }
 /** An explicit "pay now". A question about the price, or a refusal that contains the word "pay", is not one. */
-const approves = (text: string, n: Nlu) => n.intent === "pay" && !n.no && text.trim().split(/\s+/).length <= 6 && !/\?|\b(?:how|what|when|why|which|who|much|should|can|could|if|not|never|later|after|before|don'?t|won'?t|wait|stop|cancel)\b/i.test(text);
+const approves = (text: string, n: Nlu, lang: LanguageCode) => clear(text, lang) && n.intent === "pay" && !n.no && text.trim().split(/\s+/).length <= 6 && !/\?|\b(?:how|what|when|why|which|who|much|should|can|could|if|not|never|later|after|before|don'?t|won'?t|wait|stop|cancel)\b/i.test(text);
 
 export class ConversationManager {
   private out: string[] = [];
@@ -213,7 +216,7 @@ export class ConversationManager {
       case "SEATS": return this.onSeat(n);
       case "ASSISTANCE": if (n.assistance) return this.setAssistance(n.assistance); if (n.no) return this.setAssistance([]); if (n.yes) return this.setAssistance(["other"]); return this.sorry();
       // Only the words "pay now" approve a payment. Anything else, even "yes", hears the amount and the choice again.
-      case "PAYMENT": if (approves(text, n)) this.effect = "openCheckout"; else if (!n.yes && !n.no && n.intent !== "pay") this.sorry(); return;
+      case "PAYMENT": if (approves(text, n, this.lang)) this.effect = "openCheckout"; else if (!n.yes && !n.no && n.intent !== "pay") this.sorry(); return;
       case "DONE": if (n.intent === "book") { await this.restart(); c.started = true; return; } return this.sorry();
       default: return this.sorry();
     }
@@ -249,7 +252,7 @@ export class ConversationManager {
         case "BOARDING": case "DROPPING": return Math.max(number ? 3 : 0, command);
         case "SEATS": return Math.max(n.seat && free?.has(n.seat) ? 5 : 0, n.seatKind ? 3 : 0, said, command);
         case "ASSISTANCE": return Math.max(n.assistance ? 4 : 0, said, command);
-        case "PAYMENT": return Math.max(approves(text, n) ? 1 : 0, command);
+        case "PAYMENT": return Math.max(approves(text, n, this.lang) ? 1 : 0, command);
         default: return Math.max(ends || (n.guess ? 1 : 0), step.startsWith("CONFIRM") || step === "SUMMARY" || step === "PASSENGER" ? said || (n.field ? 2 : 0) : 0, command);
       }
     };
@@ -640,7 +643,7 @@ export class ConversationManager {
       if (!/^[\p{L}\p{M}\s.'’-]{2,80}$/u.test(name) || name.split(/\s+/).length > 6) return this.sorry();
       p.name = /^[a-z\s.'’-]+$/i.test(name) ? name.replace(/\b[a-z]/g, (x) => x.toUpperCase()) : name;
     } else if (f === "age") {
-      const a = parseNumber(t, lexicon(this.lang));
+      const a = parseNumber(backToEnglish(t, this.lang), lexicon(this.lang));
       if (a === undefined || a < 1 || a > 120) { this.out = [this.t("badAge")]; this.quiet = true; return; }
       p.age = a;
     } else if (f === "gender") {

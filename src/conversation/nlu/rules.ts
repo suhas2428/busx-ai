@@ -1,6 +1,7 @@
 import { findCities, guessCity } from "@/domain/cities";
 import { languageFromText } from "@/domain/languages";
 import { TIME_RANGES, type BusType, type TimeRange } from "@/domain/types";
+import { backToEnglish } from "./english";
 import { any, has, lexicon, normalise, type Lexicon } from "./lexicon";
 import { parseDate } from "./dates";
 import type { Intent, Nlu, NluInput } from "./types";
@@ -37,7 +38,7 @@ function ordinal(t: string, lex: Lexicon | null): number | undefined {
 export function spokenDigits(text: string, lang: NluInput["lang"]): string {
   const lex = lexicon(lang);
   let out = "", times = 1;
-  for (const w of normalise(text).replace(/[-+()]/g, " ").split(" ")) {
+  for (const w of backToEnglish(normalise(text).replace(/[-+()]/g, " "), lang).split(" ")) {
     if (w === "double") { times = 2; continue; }
     if (w === "triple") { times = 3; continue; }
     const n = w === "oh" ? 0 : EN_NUMS.slice(0, 10).indexOf(w) >= 0 ? EN_NUMS.indexOf(w) : (lex?.nums.slice(0, 10).indexOf(w) ?? -1);
@@ -130,13 +131,13 @@ export function soundsLikeNumber(text: string): string {
 
 /** Offline understanding for the ten built-in languages. No text leaves the server. */
 export function parseRules({ text, lang, step, today }: NluInput): Nlu {
-  const t = normalise(text);
+  const t = backToEnglish(normalise(text), lang);
   const lex = lexicon(lang);
   const L = (k: string) => lex !== null && has(t, lex.label(k));
   const r: Nlu = {};
   if (!t) return r;
 
-  const no = /^(?:no|nope|nah|not?)\b(?! *ac)|^know$|\b(?:nahi|nahin|nehi|illa|illai|vendam|vaddu|kaadu|beda)\b|\b(?:wrong|incorrect|not correct|don'?t)\b|\b(?:nothing|none)\b/.test(t) || (lex !== null && any(t, lex.no));
+  const no = /^(?:no|nope|nah|not?)\b(?! *ac)|^know$|\b(?:nahi|nahin|nehi|illa|illai|vendaa?m?|vaddu|kaadu|beda)\b|\b(?:wrong|incorrect|not correct|don'?t)\b|\b(?:nothing|none|skip)\b/.test(t) || (lex !== null && any(t, lex.no));
   const yes = /\b(?:yes|yess|yas|yeah|yea|ya|yep|yup|haan|haanji|hanji|aama|aamam|avunu|howdu|ok|okay|sure|correct|right|confirm|proceed|go ahead|fine|please do)\b/.test(t) || (lex !== null && any(t, lex.yes));
   if (no) r.no = true; else if (yes) r.yes = true;
 

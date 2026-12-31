@@ -3,19 +3,31 @@ import { LANGUAGES, type LanguageCode } from "@/domain/languages";
 import { AppError } from "@/lib/errors";
 import { log } from "@/lib/logger";
 import { bhashini } from "./bhashini";
+import { whisper } from "./whisper";
 
-export interface VoiceProvider {
+export interface SpeechProvider {
   readonly name: string;
+  supports(task: "asr" | "tts", lang: LanguageCode): Promise<boolean>;
+  /** What may have been said, best guess first. Empty when nobody spoke. `open` means the language is not known yet. */
+  transcribe(wavBase64: string, lang: LanguageCode, open?: boolean): Promise<string[]>;
+  synthesize(text: string, lang: LanguageCode, gender: "male" | "female"): Promise<{ audioBase64: string; mime: string }>;
+}
+
+export interface VoiceProvider extends Omit<SpeechProvider, "supports"> {
   /** Whether the provider currently has a model for this task and language. */
   supports(task: "asr" | "tts" | "translation", from: LanguageCode, to?: LanguageCode): Promise<boolean>;
-  transcribe(wavBase64: string, lang: LanguageCode): Promise<string>;
-  synthesize(text: string, lang: LanguageCode, gender: "male" | "female"): Promise<{ audioBase64: string; mime: string }>;
   translate(text: string, from: LanguageCode, to: LanguageCode): Promise<string>;
 }
 
 export function voiceProvider(): VoiceProvider | null {
   const e = env();
   return e.BHASHINI_USER_ID && e.BHASHINI_API_KEY && e.BHASHINI_PIPELINE_ID ? bhashini : null;
+}
+/** Whisper where it is good, and BHASHINI for the languages it does not cover. */
+export async function speechFor(task: "asr" | "tts", lang: LanguageCode): Promise<SpeechProvider | null> {
+  if (await whisper.supports(task, lang)) return whisper;
+  const p = voiceProvider();
+  return p && (await p.supports(task, lang).catch((e) => { log.warn("voice.capability_failed", { error: e }); return false; })) ? p : null;
 }
 export const translationAvailable = () => voiceProvider() !== null;
 
@@ -31,7 +43,7 @@ export async function languageSupport(): Promise<LanguageSupport[]> {
   const p = voiceProvider();
   const ask = (...a: Parameters<VoiceProvider["supports"]>) => (p ? p.supports(...a).catch((e) => { log.warn("voice.capability_failed", { error: e }); return false; }) : Promise.resolve(false));
   return Promise.all(LANGUAGES.map(async (l) => {
-    const [listen, speak, translated] = await Promise.all([ask("asr", l.code), ask("tts", l.code), l.builtIn ? true : ask("translation", "en", l.code)]);
+    const [listen, speak, translated] = await Promise.all([speechFor("asr", l.code).then(Boolean), speechFor("tts", l.code).then(Boolean), l.builtIn ? true : ask("translation", "en", l.code)]);
     return { code: l.code, phrases: l.builtIn ? "built-in" : translated ? "translated" : "english-only", listen, speak };
   }));
 }

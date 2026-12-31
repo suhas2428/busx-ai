@@ -33,7 +33,7 @@ export function Assistant() {
       <div className="grid min-h-[60dvh] place-content-center justify-items-center gap-5 text-center">
         <h1>Where shall we go?</h1>
         {notice ? <><p role="alert">{notice}</p><Button onClick={() => void open({ greet: true })}>Try again</Button></> : busy ? <Loading label="Starting your assistant" /> : <>
-          <p className="max-w-[40ch] text-[1.2rem]">{saying ?? "Touch anywhere on the screen to start talking."}</p>
+          <p className="max-w-[40ch] text-[1.2rem]">{saying?.text ?? "Touch anywhere on the screen to start talking."}</p>
           <Button big onClick={() => void start()}><Mic className="size-6" aria-hidden />Start talking</Button>
           <VoicePrivacy className="max-w-[52ch]" />
         </>}

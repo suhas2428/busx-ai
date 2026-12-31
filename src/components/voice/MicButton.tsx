@@ -5,8 +5,8 @@ import { useJourney } from "@/components/providers/journey";
 import { PHASE_LABEL, type Phase } from "@/voice/VoiceFeedbackManager";
 import { PHASE_COLOR } from "./VoiceLine";
 
-const ICON: Record<Phase, typeof Mic> = { idle: Mic, greeting: AudioLines, listening: Square, processing: Ellipsis, speaking: Volume2, confirm: CircleQuestionMark, error: TriangleAlert, done: Check };
-const NEXT: Record<Phase, string> = { idle: "Speak", greeting: "Interrupt and speak", listening: "Stop listening", processing: "Please wait", speaking: "Interrupt and speak", confirm: "Speak your answer", error: "Try speaking again", done: "Speak" };
+const ICON: Record<Phase, typeof Mic> = { idle: Mic, allow: Mic, greeting: AudioLines, listening: Square, processing: Ellipsis, speaking: Volume2, confirm: CircleQuestionMark, error: TriangleAlert, done: Check };
+const NEXT: Record<Phase, string> = { idle: "Speak", allow: "Waiting for the microphone", greeting: "Interrupt and speak", listening: "Stop listening", processing: "Please wait", speaking: "Interrupt and speak", confirm: "Speak your answer", error: "Try speaking again", done: "Speak" };
 
 /** One control for every state. Icon, colour, ring and wording all change, so no single cue carries the meaning. */
 export function MicButton({ size = 132 }: { size?: number }) {

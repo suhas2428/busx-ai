@@ -2,7 +2,7 @@ import { axe, day, expect, fillPassengers, payDemo, prefs, sayTyped, searchForm,
 
 test("books by typed conversation, then cancels, with every screen passing axe", async ({ page }) => {
   test.setTimeout(75_000);
-  await prefs(page, { language: null });
+  await prefs(page, { language: null, screenReader: true });
   await page.goto("/");
   await axe(page, "welcome");
   await page.getByRole("button", { name: "Start My Journey" }).click();

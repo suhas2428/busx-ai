@@ -27,7 +27,7 @@ test("nothing scrolls sideways at 320 pixels or with the largest text, and targe
 test("reduced motion skips the intro and settings survive a reload", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Start My Journey" })).toBeVisible();
+  await page.waitForURL("**/assistant");
   await expect(page.getByRole("button", { name: "Skip intro" })).toHaveCount(0);
   await page.goto("/settings");
   await page.getByText("High contrast", { exact: true }).click();
@@ -40,8 +40,9 @@ test("reduced motion skips the intro and settings survive a reload", async ({ pa
 test("the intro can be skipped and is shown once", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Skip intro" }).click();
-  await expect(page.getByRole("button", { name: "Start My Journey" })).toBeVisible();
-  await page.reload();
+  await page.waitForURL("**/assistant");
+  await page.goto("/");
+  await page.waitForURL("**/assistant");
   await expect(page.getByRole("button", { name: "Skip intro" })).toHaveCount(0);
 });
 

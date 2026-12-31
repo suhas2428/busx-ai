@@ -17,29 +17,33 @@ import { Intro } from "./Intro";
 let arrived = false;
 export function Welcome({ demo }: { demo: boolean }) {
   const { prefs, set } = usePrefs();
-  const { start: talk, saying } = useJourney();
+  const { start: talk, saying, live } = useJourney();
   const router = useRouter();
   // Shown once per device, and never to someone who asked for less motion.
   const [intro, setIntro] = useState(!prefs.introSeen && !prefs.reducedMotion);
-  const done = useCallback(() => { setIntro(false); set({ introSeen: true }); }, [set]);
+  const [first] = useState(() => typeof window !== "undefined" && !arrived);
+  const spoken = !prefs.textOnly && !prefs.screenReader;
+  // The voice does not wait for the pictures. Once they are over, the conversation gets the whole screen.
+  const done = useCallback(() => { setIntro(false); set({ introSeen: true }); if (first && spoken) router.push("/assistant"); }, [set, first, spoken, router]);
   // The press itself lets the browser play the voice.
   const start = useCallback(() => { set({ introSeen: true }); void talk(); router.push("/assistant"); }, [set, talk, router]);
 
-  // The whole page is the start button, because someone who cannot see it should not have to look for one.
-  const spoken = !prefs.textOnly && !prefs.screenReader;
+  // Back on this page later, the whole of it is the start button. Someone who cannot see it should not have to look for one.
   useEffect(() => {
-    if (!spoken) return;
+    if (!spoken || first || live) return;
     const free = (e: Event) => !(e.target as Element | null)?.closest?.("a,button,input,select,textarea,label,summary,dialog");
     const click = (e: MouseEvent) => { if (free(e) && !getSelection()?.toString()) { e.stopPropagation(); start(); } };
     const key = (e: KeyboardEvent) => { if ((e.key === " " || e.key === "Enter") && free(e)) { e.preventDefault(); e.stopPropagation(); start(); } };
     addEventListener("click", click, true); addEventListener("keydown", key, true);
     return () => { removeEventListener("click", click, true); removeEventListener("keydown", key, true); };
-  }, [spoken, start]);
-  // A passenger who has talked with BUSX AI before is taken straight to the conversation when they arrive, not each time they come back to this page.
+  }, [spoken, first, live, start]);
+  // Opening the app starts the conversation, every time. Coming back to this page from inside the app does not.
   useEffect(() => {
-    if (arrived || !spoken || !prefs.voiceStarted || !prefs.handsFree) { arrived = true; return; }
+    if (arrived) return;
     arrived = true;
-    start();
+    if (!spoken) return;
+    void talk();
+    if (!intro) router.push("/assistant");
     // Only the way the page was first opened matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -54,7 +58,7 @@ export function Welcome({ demo }: { demo: boolean }) {
             <h1 className="max-w-[16ch] text-[clamp(2.4rem,1.5rem+4.6vw,4.75rem)] leading-[1.02] [font-stretch:80%]">Your Journey Begins With Your Voice.</h1>
             <p className="mt-5 max-w-[46ch] text-[1.2rem] text-soft">Book your bus ticket through a simple conversation. No complicated forms. No unnecessary steps.</p>
           </div>
-          {spoken && <p className="max-w-[46ch] text-[1.25rem] font-semibold">{saying ?? "Touch anywhere on this page, or press the space bar. The assistant speaks, then listens."}</p>}
+          {spoken && <p className="max-w-[46ch] text-[1.25rem] font-semibold">{saying?.text ?? "Touch anywhere on this page, or press the space bar. The assistant speaks, then listens."}</p>}
           <Marquee />
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button big onClick={start} className="sm:min-w-80"><Mic className="size-6" aria-hidden />Start My Journey</Button>

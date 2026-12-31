@@ -1,8 +1,8 @@
-export type Phase = "idle" | "greeting" | "listening" | "processing" | "speaking" | "confirm" | "error" | "done";
+export type Phase = "idle" | "allow" | "greeting" | "listening" | "processing" | "speaking" | "confirm" | "error" | "done";
 
 /** What each state is called on screen and by a screen reader. */
 export const PHASE_LABEL: Record<Phase, string> = {
-  idle: "Tap anywhere to talk", greeting: "Saying hello", listening: "Listening", processing: "Working on it",
+  idle: "Tap anywhere to talk", allow: "Choose Allow, so that I can hear you", greeting: "Saying hello", listening: "Listening", processing: "Working on it",
   speaking: "Speaking. Tap anywhere to answer now", confirm: "Waiting for your yes or no", error: "Something needs attention", done: "Booking complete",
 };
 

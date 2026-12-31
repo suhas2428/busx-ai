@@ -17,10 +17,10 @@ export class SpeechRecognitionService {
   constructor(private mic: MicrophoneController) {}
 
   /** `patience` is how long a pause may last, in milliseconds, before the answer counts as finished. */
-  async listen(engine: Engine, lang: LanguageCode, on: Listener, patience = 900): Promise<Heard> {
+  async listen(engine: Engine, lang: LanguageCode, on: Listener, patience = 900, /** The language is still being asked for. */ open = false): Promise<Heard> {
     this.cancel();
     this.browser = engine === "browser";
-    if (engine === "server") return this.viaServer(lang, on, patience);
+    if (engine === "server") return this.viaServer(lang, on, patience, open);
     if (engine === "browser") return this.viaBrowser(lang, on, patience);
     throw fail("unsupported");
   }
@@ -28,17 +28,17 @@ export class SpeechRecognitionService {
   /** Loudness for the picture. The browser's own recogniser does not report it, so its line moves as words arrive. */
   level() { return this.browser ? Math.max(0.06, 0.6 - (performance.now() - this.voiceAt) / 900) : this.mic.level(); }
 
-  private async viaServer(lang: LanguageCode, on: Listener, patience: number): Promise<Heard> {
+  private async viaServer(lang: LanguageCode, on: Listener, patience: number, open: boolean): Promise<Heard> {
     const c = new AbortController();
     this.stopper = () => c.abort();
-    const audio = await this.mic.recordUtterance(c.signal, () => undefined, { waitMs: 9000, silenceMs: patience + 400, maxMs: 30_000 });
+    const audio = await this.mic.recordUtterance(c.signal, () => undefined, { waitMs: 9000, silenceMs: patience + 200, maxMs: 30_000 });
     if (c.signal.aborted) throw fail("aborted");
     if (!audio) throw fail("silence");
     on.thinking();
     try {
-      const { text } = await api<{ text: string }>("/api/voice/recognize", { body: { language: lang, audio }, signal: c.signal });
-      if (!text) throw fail("silence");
-      return { text, guesses: [text] };
+      const { guesses } = await api<{ guesses: string[] }>("/api/voice/recognize", { body: { language: lang, audio, open }, signal: AbortSignal.any([c.signal, AbortSignal.timeout(15_000)]) });
+      if (!guesses.length) throw fail("silence");
+      return { text: guesses[0], guesses };
     } catch (e) { throw (e as { hear?: string }).hear ? e : fail(c.signal.aborted ? "aborted" : navigator.onLine ? "service" : "network"); }
   }
 
