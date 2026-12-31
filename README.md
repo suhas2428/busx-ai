@@ -96,6 +96,16 @@ Also needed in production:
 - **A proxy that sets `x-forwarded-for`** itself. Rate limits rely on it.
 - **A safe copy of `DATA_ENCRYPTION_KEY`.** Losing it makes stored passenger details unreadable.
 
+### On Vercel
+
+`vercel.json` holds the region and the maintenance schedule. Each production build also updates the database and creates the admin account and, in demo mode, the sample buses.
+
+1. Import the repository and connect a PostgreSQL database, such as Neon from the Vercel Marketplace, which sets `DATABASE_URL`. Place it in Singapore, or change `regions` to match.
+2. Set `APP_URL`, `DATA_ENCRYPTION_KEY`, `CRON_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `DEMO_MODE` for Production.
+3. Deploy.
+
+The free plan runs the schedule at most every 15 minutes. That is enough for the demo. Real payments need the every-minute schedule, which requires a paid plan or another scheduler.
+
 ## Known limits
 
 - Menus, labels and some longer replies are in English. The assistant's main phrases are hand-written in 10 languages and need review by native speakers. The other 13 need BHASHINI translation and fall back to English without it.
