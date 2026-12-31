@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #0b1220; --panel: #111c2e; --raised: #1a2940; --line: #2b3d59; --edge: #6b7f9e;
+  --ink: #ffffff; --soft: #a3b1c6; --accent: #27c7f5; --accent-ink: #4fd3f8; --on-accent: #0b1220;
+  --blue: #5b8def; --blue-ink: #8fb1f7; --ok: #16a34a; --ok-ink: #5bdb8c; --warn-ink: #f5c04f; --bad-ink: #ff9c94; --bad: #c8372d;
+  --tint: rgb(39 199 245 / 0.12); --shade: 0 8px 24px -12px rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --bg: #f8fafc; --panel: #ffffff; --raised: #eaf0f7; --line: #d3dde9; --edge: #71819a;
+  --ink: #0b1220; --soft: #4a5a74; --accent: #27c7f5; --accent-ink: #076785; --on-accent: #0b1220;
+  --blue: #5b8def; --blue-ink: #2c5bb8; --ok: #16a34a; --ok-ink: #0d7033; --warn-ink: #825300; --bad-ink: #b3261e; --bad: #b3261e;
+  --tint: rgb(39 199 245 / 0.14); --shade: 0 8px 24px -14px rgb(11 18 32 / 0.28);
+  color-scheme: light;
+}
+[data-theme="contrast"] {
+  --bg: #000000; --panel: #000000; --raised: #1a1a1a; --line: #ffffff; --edge: #ffffff;
+  --ink: #ffffff; --soft: #ffffff; --accent: #5fe0ff; --accent-ink: #5fe0ff; --on-accent: #000000;
+  --blue: #9dbcff; --blue-ink: #9dbcff; --ok: #6ee7a0; --ok-ink: #6ee7a0; --warn-ink: #ffd84d; --bad-ink: #ffb0a8; --bad: #ffb0a8;
+  --tint: #002b36; --shade: none;
+}
+
+@theme inline {
+  --color-bg: var(--bg); --color-panel: var(--panel); --color-raised: var(--raised); --color-line: var(--line); --color-edge: var(--edge);
+  --color-ink: var(--ink); --color-soft: var(--soft); --color-accent: var(--accent); --color-accent-ink: var(--accent-ink); --color-on-accent: var(--on-accent);
+  --color-blue: var(--blue); --color-blue-ink: var(--blue-ink); --color-ok: var(--ok); --color-ok-ink: var(--ok-ink); --color-warn-ink: var(--warn-ink);
+  --color-bad: var(--bad); --color-bad-ink: var(--bad-ink); --color-tint: var(--tint);
+  --shadow-card: var(--shade);
+  --font-sans: "Anek Latin Variable", "Anek Devanagari Variable", "Anek Tamil Variable", "Anek Telugu Variable", "Anek Kannada Variable", "Anek Malayalam Variable",
+    "Anek Bangla Variable", "Anek Gujarati Variable", "Anek Gurmukhi Variable", "Anek Odia Variable", "Noto Sans Ol Chiki Variable", "Noto Sans Meetei Mayek Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  html { font-size: calc(106.25% * var(--scale, 1)); scroll-padding: 5rem 0 14rem; }
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); line-height: 1.5; min-height: 100dvh; overflow-wrap: anywhere; }
+  h1, h2, h3 { font-stretch: 88%; line-height: 1.15; text-wrap: balance; }
+  h1 { font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.5rem); font-weight: 700; letter-spacing: -0.01em; }
+  h2 { font-size: 1.3rem; font-weight: 650; }
+  h3 { font-size: 1.1rem; font-weight: 650; }
+  h1:focus { outline: none; }
+  p { text-wrap: pretty; }
+  button, [role="button"], label[for], summary { cursor: pointer; }
+  :disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 3px; border-radius: 6px; }
+  /* Kashmiri, Sindhi and Urdu read right to left in a taller script. */
+  :is([lang="ur"], [lang="ks"], [lang="sd"]) { font-family: "Noto Nastaliq Urdu", serif; line-height: 2.1; }
+  input, select, textarea { font: inherit; color: inherit; }
+  ::placeholder { color: var(--soft); opacity: 1; }
+}
+@layer components {
+  .field { width: 100%; min-height: 3.25rem; border-radius: 0.875rem; border: 1.5px solid var(--edge); background: var(--bg); padding: 0.6rem 0.9rem; }
+  .field[aria-invalid="true"] { border-color: var(--bad-ink); border-width: 2px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 1.25rem; box-shadow: var(--shade); }
+  .link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; font-weight: 550; }
+}
+
+@media (prefers-reduced-motion: reduce) { .intro { display: none; } *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+[data-motion="reduced"] :is(*, ::before, ::after) { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+@media (forced-colors: active) { .seat[aria-pressed="true"] { outline: 3px solid Highlight; } }
+@media print { .no-print { display: none !important; } :root, [data-theme] { --bg: #fff; --panel: #fff; --ink: #000; --soft: #333; --line: #999; } }
+
+/* Focused controls stop clear of the fixed bars. */
+html { scroll-padding: 5rem 0 9rem; }
+/* Grid columns may shrink below their content, so nothing scrolls sideways with large text on a small phone. */
+@layer base { .grid { grid-template-columns: minmax(0, 1fr); } }

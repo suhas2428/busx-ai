@@ -1,0 +1,445 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  GUEST
+  USER
+  ADMIN
+}
+
+enum BookingStatus {
+  SEARCHING
+  BUS_SELECTED
+  SEAT_LOCKED
+  PASSENGER_DETAILS_COMPLETED
+  PAYMENT_PENDING
+  PAYMENT_VERIFIED
+  PROVIDER_CONFIRMATION_PENDING
+  CONFIRMED
+  FAILED
+  EXPIRED
+  CANCELLED
+  REFUND_PENDING
+  REFUNDED
+  RECONCILIATION_REQUIRED
+}
+
+enum BusType {
+  AC_SLEEPER
+  NON_AC_SLEEPER
+  AC_SEMI_SLEEPER
+  NON_AC_SEMI_SLEEPER
+  AC_SEATER
+  NON_AC_SEATER
+}
+enum Deck {
+  LOWER
+  UPPER
+  SINGLE
+}
+enum SeatPosition {
+  WINDOW
+  AISLE
+}
+enum LockStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+  EXPIRED
+}
+enum PaymentStatus {
+  CREATED
+  VERIFIED
+  FAILED
+  REFUND_PENDING
+  REFUNDED
+}
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+enum Channel {
+  WHATSAPP
+  SMS
+  EMAIL
+}
+/// SIMULATED means demo mode: nothing left the server.
+enum NotificationStatus {
+  QUEUED
+  SENT
+  SIMULATED
+  FAILED
+}
+enum SupportStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String?   @unique
+  passwordHash  String?
+  name          String?
+  role          Role      @default(GUEST)
+  suspended     Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  preferences   UserPreferences?
+  accessibility AccessibilityPreferences?
+  conversations Conversation[]
+  bookings      Booking[]
+  support       SupportRequest[]
+  @@index([role, createdAt])
+}
+
+model Session {
+  /// SHA-256 of the cookie token; the token itself is never stored.
+  tokenHash String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model UserPreferences {
+  userId            String   @id
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  language          String   @default("en")
+  speechRate        Float    @default(1)
+  voiceGender       String   @default("female")
+  frequentLocations String[]
+  updatedAt         DateTime @updatedAt
+}
+
+model AccessibilityPreferences {
+  userId        String   @id
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme         String   @default("dark")
+  textScale     Float    @default(1)
+  reducedMotion Boolean  @default(false)
+  screenReader  Boolean  @default(false)
+  textOnly      Boolean  @default(false)
+  handsFree     Boolean  @default(true)
+  updatedAt     DateTime @updatedAt
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  language  String   @default("en")
+  context   Json
+  /// Optimistic lock: a turn only saves if nobody else saved first.
+  version   Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  messages  ConversationMessage[]
+  booking   Booking?
+  @@index([userId, active, updatedAt])
+}
+
+model ConversationMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String
+  text           String
+  createdAt      DateTime     @default(now())
+  @@index([conversationId, createdAt])
+  @@index([createdAt])
+}
+
+model BusOperator {
+  id            String  @id
+  name          String
+  /// Sample operators exist only for demo mode.
+  isSample      Boolean @default(true)
+  contactPhone  String?
+  buses         Bus[]
+}
+
+model Route {
+  id             String @id
+  sourceId       String
+  destinationId  String
+  distanceKm     Int
+  durationMin    Int
+  buses          Bus[]
+  @@unique([sourceId, destinationId])
+}
+
+/// A scheduled daily service. A trip is a service on one date: "{busId}~{YYYY-MM-DD}".
+model Bus {
+  id              String      @id
+  operatorId      String
+  operator        BusOperator @relation(fields: [operatorId], references: [id])
+  routeId         String
+  route           Route       @relation(fields: [routeId], references: [id])
+  type            BusType
+  departureMin    Int
+  durationMin     Int
+  /// Paise, so money is never a float.
+  farePaise       Int
+  amenities       String[]
+  /// Only facilities the provider has confirmed.
+  accessibility   String[]
+  requiresGender  Boolean     @default(false)
+  requiresIdProof Boolean     @default(false)
+  /// [{ hoursBefore, refundPercent }], most generous first
+  cancellation    Json
+  boardingPoints  BoardingPoint[]
+  droppingPoints  DroppingPoint[]
+  seats           Seat[]
+  @@index([routeId, departureMin])
+}
+
+model BoardingPoint {
+  id        String @id
+  busId     String
+  bus       Bus    @relation(fields: [busId], references: [id], onDelete: Cascade)
+  name      String
+  landmark  String
+  offsetMin Int
+  stepFree  Boolean @default(false)
+  @@index([busId])
+}
+
+model DroppingPoint {
+  id        String @id
+  busId     String
+  bus       Bus    @relation(fields: [busId], references: [id], onDelete: Cascade)
+  name      String
+  landmark  String
+  offsetMin Int
+  stepFree  Boolean @default(false)
+  @@index([busId])
+}
+
+model Seat {
+  id         String       @id @default(cuid())
+  busId      String
+  bus        Bus          @relation(fields: [busId], references: [id], onDelete: Cascade)
+  number     String
+  deck       Deck
+  row        Int
+  col        Int
+  position   SeatPosition
+  ladiesOnly Boolean      @default(false)
+  @@unique([busId, number])
+}
+
+/// A partial unique index (see migration) allows one ACTIVE or CONSUMED lock per trip seat.
+model SeatLock {
+  id         String     @id @default(cuid())
+  tripId     String
+  seatNumber String
+  bookingId  String
+  booking    Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  status     LockStatus @default(ACTIVE)
+  expiresAt  DateTime
+  createdAt  DateTime   @default(now())
+  @@index([tripId, status])
+  @@index([bookingId])
+  @@index([status, expiresAt])
+}
+
+model Booking {
+  id              String        @id @default(cuid())
+  reference       String        @unique
+  userId          String
+  user            User          @relation(fields: [userId], references: [id])
+  conversationId  String?       @unique
+  conversation    Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  status          BookingStatus @default(SEARCHING)
+  isDemo          Boolean       @default(false)
+  providerName    String
+  tripId          String
+  /// Trip as shown to the passenger when they chose it.
+  trip            Json
+  sourceId        String
+  destinationId   String
+  travelDate      String
+  departsAt       DateTime
+  boardingPoint   Json?
+  droppingPoint   Json?
+  seats           String[]
+  farePaise       Int           @default(0)
+  feePaise        Int           @default(0)
+  totalPaise      Int           @default(0)
+  lockExpiresAt   DateTime?
+  providerRef     String?
+  pnr             String?
+  failureReason   String?
+  language        String        @default("en")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  passengers      Passenger[]
+  locks           SeatLock[]
+  payments        Payment[]
+  notifications   Notification[]
+  cancellation    Cancellation?
+  refunds         Refund[]
+  events          BookingEvent[]
+  @@index([userId, createdAt])
+  @@index([status, updatedAt])
+  @@index([sourceId, destinationId])
+}
+
+/// Contact and identity fields are AES-256-GCM ciphertext.
+model Passenger {
+  id               String  @id @default(cuid())
+  bookingId        String
+  booking          Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  position         Int
+  seatNumber       String
+  nameEnc          String
+  age              Int
+  gender           String?
+  phoneEnc         String?
+  emailEnc         String?
+  idProofEnc       String?
+  assistanceEnc    String?
+  emergencyEnc     String?
+  @@unique([bookingId, position])
+}
+
+model BookingEvent {
+  id        String         @id @default(cuid())
+  bookingId String
+  booking   Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  from      BookingStatus?
+  to        BookingStatus
+  note      String?
+  createdAt DateTime       @default(now())
+  @@index([bookingId, createdAt])
+}
+
+/// No card, UPI or bank details are ever received or stored here.
+model Payment {
+  id               String        @id @default(cuid())
+  bookingId        String
+  booking          Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  gateway          String
+  orderId          String        @unique
+  gatewayPaymentId String?       @unique
+  amountPaise      Int
+  currency         String        @default("INR")
+  status           PaymentStatus @default(CREATED)
+  method           String?
+  failureReason    String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  refunds          Refund[]
+  @@index([bookingId])
+  @@index([status, updatedAt])
+}
+
+model WebhookEvent {
+  id        String   @id
+  type      String
+  createdAt DateTime @default(now())
+}
+
+model Cancellation {
+  id            String   @id @default(cuid())
+  bookingId     String   @unique
+  booking       Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  chargePaise   Int
+  refundPaise   Int
+  reason        String?
+  createdAt     DateTime @default(now())
+}
+
+model Refund {
+  id              String       @id @default(cuid())
+  bookingId       String
+  booking         Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  paymentId       String
+  payment         Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  /// Makes a refund request safe to repeat.
+  idempotencyKey  String       @unique
+  gatewayRefundId String?      @unique
+  amountPaise     Int
+  status          RefundStatus @default(PENDING)
+  reason          String
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  @@index([status, updatedAt])
+}
+
+model Notification {
+  id           String             @id @default(cuid())
+  bookingId    String
+  booking      Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  channel      Channel
+  status       NotificationStatus @default(QUEUED)
+  providerId   String?
+  error        String?
+  createdAt    DateTime           @default(now())
+  @@index([bookingId])
+  @@index([status, createdAt])
+}
+
+model NotificationTemplate {
+  key       String   @id
+  subject   String
+  body      String
+  updatedAt DateTime @updatedAt
+}
+
+model SupportRequest {
+  id         String        @id @default(cuid())
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookingRef String?
+  subject    String
+  messageEnc String
+  status     SupportStatus @default(OPEN)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  @@index([status, createdAt])
+}
+
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model ServiceHealth {
+  service     String    @id
+  ok          Boolean
+  latencyMs   Int?
+  lastError   String?
+  successes   Int       @default(0)
+  failures    Int       @default(0)
+  checkedAt   DateTime  @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  target    String?
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+}
+
+model RateLimit {
+  key       String   @id
+  count     Int
+  resetsAt  DateTime
+  @@index([resetsAt])
+}

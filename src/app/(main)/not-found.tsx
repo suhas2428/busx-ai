@@ -1,0 +1,2 @@
+import { Heading, LinkButton } from "@/components/ui";
+export default function NotFound() { return <div className="max-w-xl"><Heading sub="It may have been removed, or it belongs to someone who is not signed in here.">We couldn't find that page</Heading><div className="flex flex-wrap gap-3"><LinkButton href="/">Go home</LinkButton><LinkButton look="secondary" href="/bookings">My trips</LinkButton></div></div>; }

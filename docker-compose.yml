@@ -1,0 +1,7 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: busx, POSTGRES_PASSWORD: busx, POSTGRES_DB: busx }
+    ports: ["5432:5432"]
+    volumes: ["busx-data:/var/lib/postgresql/data"]
+volumes: { busx-data: {} }
