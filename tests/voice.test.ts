@@ -166,8 +166,9 @@ describe("Whisper", () => {
     answer({ [BEST]: () => reply({}, 429), [QUICK]: () => reply({ text: "yes" }) });
     expect(await w.whisper.transcribe("UklGRg==", "en")).toEqual(["yes"]);
     answer({ [BEST]: () => reply({}, 429), [QUICK]: () => reply({}, 429) });
-    await expect(w.whisper.transcribe("UklGRg==", "en")).rejects.toMatchObject({ status: 503 });
     expect(await w.whisper.supports("asr", "ta")).toBe(true);
+    await expect(w.whisper.transcribe("UklGRg==", "en")).rejects.toMatchObject({ status: 503 });
+    expect(await w.whisper.supports("asr", "ta")).toBe(false);
   });
   it("is off without a key or with a refused one, and never offers to speak", async () => {
     expect(await w.whisper.supports("tts", "ta")).toBe(false); expect(await w.whisper.supports("asr", "ta")).toBe(true);

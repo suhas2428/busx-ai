@@ -14,6 +14,7 @@ export class LanguageService {
   private mute = new Set<LanguageCode>();
   private loading: Promise<void> | null = null;
   private rest = { listen: 0, speak: 0 };
+  private wait = { listen: 60_000, speak: 60_000 };
 
   load() { return (this.loading ??= this.fetch()); }
   /** What the server offers, if it answers soon. A slow line must not hold up the first words. */
@@ -46,8 +47,11 @@ export class LanguageService {
     if (!this.mute.has(code) && (this.voices(code).length || !speechSynthesis.getVoices().length)) return "browser";
     return canBorrow(code) && !this.mute.has("hi") && this.voices("hi").length ? "borrowed" : null;
   }
-  /** The online service did not answer. The device takes over for a while, if it can. */
-  failed(task: "listen" | "speak") { this.rest[task] = Date.now() + 60_000; }
+  /**
+   * The online service did not answer. The device takes over for a while, if it can. Every new try that
+   * fails costs the passenger an answer they must say again, so the second one is an hour later.
+   */
+  failed(task: "listen" | "speak") { this.rest[task] = Date.now() + this.wait[task]; this.wait[task] = 3_600_000; }
   /** Remembers that a language could not be spoken, so replies are shown and read by a screen reader instead. */
   silent(code: LanguageCode) { this.mute.add(code); }
   /** New voices have arrived: everything is worth trying again. */

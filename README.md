@@ -87,7 +87,7 @@ Set `DEMO_MODE="false"`. A service without credentials then reports an error ins
 | --- | --- | --- |
 | Bus inventory | `BUS_PROVIDER_URL`, `BUS_PROVIDER_API_KEY` | A contract with an inventory partner. Map its fields in `src/server/bus/http.ts`, and match its city and stop IDs. |
 | Razorpay | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | A webhook to `/api/payments/webhook` for `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed` |
-| Whisper (Groq) | `GROQ_API_KEY` | A free Groq account. It only listens; the device's own voice speaks. Speech is sent to Groq and not stored here. When the free allowance is used up, or without a key, the browser's own recognition is used, which may send audio to the browser's maker. `GET /api/voice/check?language=ta` shows whether it works. |
+| Whisper (Groq) | `GROQ_API_KEY` | A free Groq account. It only listens; the device's own voice speaks. Speech is sent to Groq and not stored here. The free plan allows about 200 answers a day for the whole site (100 for each of two models). When it is used up, or without a key, the browser's own recognition is used, which may send audio to the browser's maker. `GET /api/voice/check?language=ta` shows whether it works. |
 | BHASHINI | `BHASHINI_USER_ID`, `BHASHINI_API_KEY`, `BHASHINI_PIPELINE_ID` | An approved account. Adds translation, and speech for the languages Whisper does not cover. |
 | Claude | `ANTHROPIC_API_KEY` | For free-form speech. Without it, built-in rules handle common phrases. The default model needs 30-day data retention on the account. |
 | WhatsApp Cloud API | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` | An approved ticket template |

@@ -18,7 +18,7 @@ const MODELS = ["whisper-large-v3", "whisper-large-v3-turbo"];
 const HEARS = new Set<LanguageCode>(["en", "hi", "ta", "te", "kn", "ml", "bn", "mr", "gu", "pa", "ur", "ne"]);
 
 let downUntil = 0;
-/** False for a while after the key is refused, so passengers are not kept waiting for a service that is off. */
+/** False for a while after the key is refused or the free allowance is used up, so passengers are not kept waiting for a service that is off. */
 export const whisperReady = () => Boolean(env().GROQ_API_KEY) && Date.now() > downUntil;
 
 /** Written the way Whisper writes, so it keeps to this language and spells the towns correctly. */
@@ -51,11 +51,14 @@ export const whisper: SpeechProvider = {
   name: "Whisper, run by Groq",
   async supports(task, lang) { return task === "asr" && whisperReady() && HEARS.has(lang); },
   async transcribe(wav, lang, open = false) {
+    let spent = 0;
     for (const model of MODELS) {
       try { const text = await hear(model, wav, lang, open); return text ? [text] : []; }
       catch (e) {
         // A wrong or withdrawn key. Asking again at once would not help.
         if (/returned 40[13]\b/.test(String(e))) { downUntil = Date.now() + 12e4; log.warn("voice.key_refused", { error: e }); break; }
+        // Both allowances used up: for this minute, or for the day.
+        if (/returned 429\b/.test(String(e)) && ++spent === MODELS.length) downUntil = Date.now() + (/per minute/i.test(String(e)) ? 3e4 : 9e5);
       }
     }
     throw unavailable("Speech recognition");
