@@ -129,53 +129,54 @@ describe("a voice for every language", () => {
 
 describe("Whisper", () => {
   const reply = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
-  const calls: { model: string; url: string; body: { providerOptions?: { openai: Record<string, unknown> }; text?: string; voice?: string; language?: string }; auth: string | null }[] = [];
+  const calls: { url: string; form: FormData; auth: string | null }[] = [];
   const answer = (by: Record<string, () => Response>) => vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-    const h = new Headers(init.headers), model = h.get("ai-model-id")!;
-    calls.push({ model, url, body: JSON.parse(init.body as string), auth: h.get("authorization") });
-    return by[model]();
+    const form = init.body as FormData;
+    calls.push({ url, form, auth: new Headers(init.headers).get("authorization") });
+    return by[form.get("model") as string]();
   }));
+  const BEST = "whisper-large-v3", QUICK = "whisper-large-v3-turbo";
   let w: typeof import("@/server/voice/whisper");
-  beforeEach(async () => { calls.length = 0; await db.serviceHealth.deleteMany({ where: { service: { startsWith: "voice-" } } }); vi.resetModules(); vi.stubEnv("AI_GATEWAY_API_KEY", "test-key"); w = await import("@/server/voice/whisper"); });
+  beforeEach(async () => { calls.length = 0; vi.resetModules(); vi.stubEnv("GROQ_API_KEY", "test-key"); w = await import("@/server/voice/whisper"); });
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
-  it("asks two listeners and offers both answers", async () => {
-    answer({ "openai/whisper-1": () => reply({ text: "நோ நீட்" }), "openai/gpt-transcribe": () => reply({ text: "No need." }) });
-    expect(await w.whisper.transcribe("UklGRg==", "ta")).toEqual(["நோ நீட்", "No need."]);
-    const first = calls.find((c) => c.model === "openai/whisper-1")!;
-    expect(first.url).toBe("https://ai-gateway.vercel.sh/v4/ai/transcription-model"); expect(first.auth).toBe("Bearer test-key");
-    expect(first.body.providerOptions!.openai).toMatchObject({ language: "ta", temperature: 0 }); expect(first.body.providerOptions!.openai.prompt).toContain("சென்னை");
+  it("sends the recording with the language and the towns to expect", async () => {
+    answer({ [BEST]: () => reply({ text: " நோ நீட் ", segments: [{ no_speech_prob: 0.01, avg_logprob: -0.2 }] }) });
+    expect(await w.whisper.transcribe("UklGRg==", "ta")).toEqual(["நோ நீட்"]);
+    expect(calls).toHaveLength(1);
+    const { url, form, auth } = calls[0];
+    expect(url).toBe("https://api.groq.com/openai/v1/audio/transcriptions"); expect(auth).toBe("Bearer test-key");
+    expect(form.get("language")).toBe("ta"); expect(form.get("temperature")).toBe("0"); expect(form.get("prompt")).toContain("சென்னை");
+    expect(await (form.get("file") as File).text()).toBe("RIFF");
   });
   it("does not assume a language that has not been chosen", async () => {
-    answer({ "openai/whisper-1": () => reply({ text: "தமிழ்" }), "openai/gpt-transcribe": () => reply({ text: "Tamil" }) });
+    answer({ [BEST]: () => reply({ text: "தமிழ்" }) });
     await w.whisper.transcribe("UklGRg==", "en", true);
-    for (const c of calls) expect(Object.keys(c.body.providerOptions!.openai)).not.toEqual(expect.arrayContaining(["language"]));
+    expect(calls[0].form.has("language")).toBe(false); expect(calls[0].form.has("prompt")).toBe(false);
   });
   it("hears nothing in silence", async () => {
-    answer({ "openai/whisper-1": () => reply({ text: "Thank you for watching!" }), "openai/gpt-transcribe": () => reply({ text: "" }) });
+    answer({ [BEST]: () => reply({ text: "Thank you for watching!" }) });
+    expect(await w.whisper.transcribe("UklGRg==", "en")).toEqual([]);
+    answer({ [BEST]: () => reply({ text: "see you tomorrow", segments: [{ no_speech_prob: 0.9, avg_logprob: -1.4 }] }) });
     expect(await w.whisper.transcribe("UklGRg==", "en")).toEqual([]);
     expect(w.heardNothing(w.hint("ta").slice(0, 60), w.hint("ta"))).toBe(true);
     for (const t of ["no", "yes", "Chennai", "you choose", "சென்னை"]) expect(w.heardNothing(t, w.hint("ta")), t).toBe(false);
   });
-  it("goes on with one listener, and steps aside when the account is refused", async () => {
-    answer({ "openai/whisper-1": () => reply({ error: "x" }, 500), "openai/gpt-transcribe": () => reply({ text: "yes" }) });
+  it("uses the second free allowance when the first is used up, then steps aside", async () => {
+    answer({ [BEST]: () => reply({}, 429), [QUICK]: () => reply({ text: "yes" }) });
     expect(await w.whisper.transcribe("UklGRg==", "en")).toEqual(["yes"]);
-    expect(await w.whisper.supports("asr", "ta")).toBe(true);
-    answer({ "openai/whisper-1": () => reply({}, 402), "openai/gpt-transcribe": () => reply({}, 402) });
+    answer({ [BEST]: () => reply({}, 429), [QUICK]: () => reply({}, 429) });
     await expect(w.whisper.transcribe("UklGRg==", "en")).rejects.toMatchObject({ status: 503 });
-    expect(await w.whisper.supports("asr", "ta")).toBe(false);
-    await vi.waitFor(async () => expect(await db.serviceHealth.count({ where: { service: "voice-whisper-1", ok: false } })).toBe(1));
-    // Another server knows at once, for every language it is asked about.
-    vi.resetModules(); const other = await import("@/server/voice/whisper");
-    expect(await Promise.all((["en", "ta", "hi"] as const).map((l) => other.whisper.supports("asr", l)))).toEqual([false, false, false]);
-    answer({ "google/gemini-3.8-flash-lite-tts": () => reply({ audio: "UklGRg==" }) });
-    await other.recheck(); expect(await other.whisper.supports("asr", "ta")).toBe(true);
+    expect(await w.whisper.supports("asr", "ta")).toBe(true);
   });
-  it("speaks in the right language, and keeps only sentences that hold nothing personal", async () => {
-    answer({ "google/gemini-3.8-flash-lite-tts": () => reply({ audio: "UklGRg==" }) });
-    const fixed = PHRASES.ta!.askFrom;
-    await w.whisper.synthesize(fixed, "ta", "female"); await w.whisper.synthesize(fixed, "ta", "female"); expect(calls).toHaveLength(1);
-    expect(calls[0].body).toMatchObject({ text: fixed, language: "ta-IN", voice: "Kore" });
-    await w.whisper.synthesize("Asha Rao", "ta", "female"); await w.whisper.synthesize("Asha Rao", "ta", "female"); expect(calls).toHaveLength(3);
+  it("is off without a key or with a refused one, and never offers to speak", async () => {
+    expect(await w.whisper.supports("tts", "ta")).toBe(false); expect(await w.whisper.supports("asr", "ta")).toBe(true);
+    answer({ [BEST]: () => reply({}, 401) });
+    await expect(w.whisper.transcribe("UklGRg==", "ta")).rejects.toMatchObject({ status: 503 });
+    expect(calls).toHaveLength(1); expect(await w.whisper.supports("asr", "ta")).toBe(false);
+    vi.resetModules(); vi.stubEnv("GROQ_API_KEY", ""); expect(await (await import("@/server/voice/whisper")).whisper.supports("asr", "ta")).toBe(false);
+  });
+  it("sends a hint short enough for every language", () => {
+    for (const l of Object.keys(PHRASES) as (keyof typeof PHRASES)[]) expect(w.hint(l).length, l).toBeLessThan(600);
   });
 });

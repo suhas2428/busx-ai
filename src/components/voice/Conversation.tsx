@@ -94,6 +94,6 @@ export function VoiceNotice() {
 /** What happens to the passenger's voice. Shown wherever the conversation can be started. */
 export function VoicePrivacy({ className = "" }: { className?: string }) {
   const { langs, journey } = useJourney(), { prefs } = usePrefs();
-  const server = langs.listen(journey?.context.language ?? prefs.language ?? "en") === "server";
-  return <p className={`text-soft ${className}`}>{server ? `Your voice is turned into text by ${langs.provider}, and an online voice reads the replies.` : "Your voice is turned into text by your browser's speech service, which may send the audio to the browser's maker."} BUSX AI does not keep recordings. Say “stop listening” or press Escape at any time.</p>;
+  const lang = journey?.context.language ?? prefs.language ?? "en", server = langs.listen(lang) === "server";
+  return <p className={`text-soft ${className}`}>{server ? `Your voice is sent to ${langs.provider}, to be turned into text.${langs.speak(lang) === "server" ? " An online voice reads the replies." : ""}` : "Your voice is turned into text by your browser's speech service, which may send the audio to the browser's maker."} BUSX AI does not keep recordings. Say “stop listening” or press Escape at any time.</p>;
 }

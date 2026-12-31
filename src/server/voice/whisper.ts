@@ -1,60 +1,25 @@
-import { getVercelOidcToken } from "@vercel/oidc";
 import { CITIES, cityName } from "@/domain/cities";
-import { language, type LanguageCode } from "@/domain/languages";
+import type { LanguageCode } from "@/domain/languages";
 import { PHRASES } from "@/conversation/phrases";
-import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { unavailable } from "@/lib/errors";
 import { fetchJson, tracked } from "@/lib/health";
 import { log } from "@/lib/logger";
-import { sentences, speakable } from "@/voice/speakable";
 import type { SpeechProvider } from "./index";
 
 /**
- * Whisper hears and a neural voice speaks, both through Vercel AI Gateway.
- * On Vercel the deployment signs in by itself, so there is no key to keep.
+ * OpenAI's Whisper, run by Groq, which has a free plan. It only listens: speaking is left to the
+ * passenger's own device, or to BHASHINI.
  */
-const GATEWAY = "https://ai-gateway.vercel.sh/v4/ai";
-const WHISPER = "openai/whisper-1", SECOND = "openai/gpt-transcribe";
-/** Languages both listed as spoken by Whisper and used here. Others keep their own provider. */
+const GROQ = "https://api.groq.com/openai/v1/audio/transcriptions";
+/** The best listener first. The quicker one has an allowance of its own, so it takes over when the first is used up. */
+const MODELS = ["whisper-large-v3", "whisper-large-v3-turbo"];
+/** Languages both spoken by Whisper and used here. Others keep their own provider. */
 const HEARS = new Set<LanguageCode>(["en", "hi", "ta", "te", "kn", "ml", "bn", "mr", "gu", "pa", "ur", "ne"]);
-/** Whisper is weak in these, so the second opinion comes first. */
-const WEAK = new Set<LanguageCode>(["te", "ml", "bn", "gu", "pa"]);
-const VOICE = { female: "Kore", male: "Charon" };
-const MANNER = "Speak clearly and warmly, like a patient travel assistant helping someone over the phone. Read exactly what is written";
 
 let downUntil = 0;
-/** False for a while after the gateway refuses us, so passengers are not kept waiting for a service that is off. */
-export const whisperReady = () => Boolean(env().AI_GATEWAY_API_KEY || process.env.VERCEL) && Date.now() > downUntil;
-
-const REFUSED = /returned 40[123]\b/;
-let asked = 0, asking: Promise<boolean> | null = null;
-/** One server learning that the account is refused is enough: the others read it from the health record. It holds until a recheck succeeds. */
-function refusedElsewhere(): Promise<boolean> {
-  if (asking && Date.now() - asked < 30_000) return asking;
-  asked = Date.now();
-  return (asking = (async () => {
-    const bad = await db.serviceHealth.findMany({ where: { service: { startsWith: "voice-" }, ok: false } }).catch(() => []);
-    if (!bad.some((s) => REFUSED.test(s.lastError ?? ""))) return false;
-    downUntil = Date.now() + 12e4;
-    return true;
-  })());
-}
-
-async function call(kind: "transcription" | "speech", model: string, body: object, timeoutMs: number): Promise<Record<string, unknown>> {
-  const token = env().AI_GATEWAY_API_KEY ?? (await getVercelOidcToken().catch(() => null));
-  if (!token) { downUntil = Date.now() + 12e4; throw unavailable("Speech"); }
-  try {
-    return (await tracked(`voice-${model.split("/")[1]}`, () => fetchJson(`${GATEWAY}/${kind}-model`, {
-      method: "POST", timeoutMs, body: JSON.stringify(body),
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "ai-gateway-protocol-version": "0.0.1", [`ai-${kind}-model-specification-version`]: "4", "ai-model-id": model },
-    }))) as Record<string, unknown>;
-  } catch (e) {
-    // Not signed in, no credit left, or not allowed. Trying again at once would not help.
-    if (REFUSED.test(String(e))) { downUntil = Date.now() + 12e4; asking = null; log.warn("voice.gateway_refused", { error: e }); }
-    throw e;
-  }
-}
+/** False for a while after the key is refused, so passengers are not kept waiting for a service that is off. */
+export const whisperReady = () => Boolean(env().GROQ_API_KEY) && Date.now() > downUntil;
 
 /** Written the way Whisper writes, so it keeps to this language and spells the towns correctly. */
 export function hint(lang: LanguageCode): string {
@@ -69,57 +34,31 @@ export function heardNothing(text: string, given: string): boolean {
   return !t || NOISE.test(t) || (t.length > 30 && given.replace(/[\s.,]+/g, " ").includes(t));
 }
 
+interface Heard { text?: string; segments?: { no_speech_prob?: number; avg_logprob?: number }[] }
 async function hear(model: string, wav: string, lang: LanguageCode, open: boolean): Promise<string> {
-  const given = open ? "" : hint(lang);
-  const openai = model === WHISPER
-    ? { temperature: 0, ...(!open && { language: lang, prompt: given }) }
-    // People mix English into every Indian language: "no need", "tomorrow evening", "window seat".
-    : { ...(!open && { languages: lang === "en" ? ["en"] : [lang, "en"] }) };
-  const r = await call("transcription", model, { audio: wav, mediaType: "audio/wav", providerOptions: { openai } }, 12_000);
-  const text = typeof r.text === "string" ? r.text.trim() : "";
+  const given = open ? "" : hint(lang), form = new FormData();
+  form.set("file", new Blob([Buffer.from(wav, "base64")], { type: "audio/wav" }), "speech.wav");
+  form.set("model", model); form.set("temperature", "0"); form.set("response_format", "verbose_json");
+  if (!open) { form.set("language", lang); form.set("prompt", given); }
+  const r = (await tracked(`voice-${model}`, () => fetchJson(GROQ, { method: "POST", timeoutMs: 10_000, headers: { authorization: `Bearer ${env().GROQ_API_KEY}` }, body: form }))) as Heard;
+  // Whisper's own test for silence: probably no speech, and unsure of the words.
+  if (r.segments?.length && r.segments.every((s) => (s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -1)) return "";
+  const text = r.text?.trim() ?? "";
   return heardNothing(text, given) ? "" : text;
 }
 
-/** Sentences that are the same for everyone, by language. Only these are kept: the rest may hold someone's name or number. */
-const fixed = new Map<LanguageCode, Set<string>>();
-const kept = new Map<string, { audioBase64: string; mime: string }>();
-function same(text: string, lang: LanguageCode) {
-  if (!fixed.has(lang)) fixed.set(lang, new Set(Object.values(PHRASES[lang] ?? {}).filter((p) => !p.includes("{")).flatMap((p) => sentences(speakable(p, lang)))));
-  return fixed.get(lang)!.has(text);
-}
-
-export const TTS_MODELS = ["google/gemini-3.8-flash-lite-tts", "google/gemini-3.8-flash-tts"] as const;
-export async function say(text: string, lang: LanguageCode, gender: "male" | "female", model: string = TTS_MODELS[0]) {
-  const r = await call("speech", model, { text, voice: VOICE[gender], language: language(lang).locale, instructions: MANNER, outputFormat: "wav" }, 20_000);
-  if (typeof r.audio !== "string" || !r.audio) throw new Error("The voice returned no audio");
-  return { audioBase64: r.audio, mime: "audio/wav" };
-}
-
-/** Clears a refusal that is over, such as once the account has credit again. */
-export async function restored() { downUntil = 0; asking = null; await db.serviceHealth.deleteMany({ where: { service: { startsWith: "voice-" }, ok: false } }); }
-/** Tries a refused service with one short word, so passengers never have to be the ones who find out. */
-export async function recheck(): Promise<void> {
-  const refused = await db.serviceHealth.count({ where: { service: { startsWith: "voice-" }, ok: false, lastError: { contains: "returned 40" } } });
-  if (refused) await say("Yes.", "en", "female").then(restored, () => undefined);
-}
-
 export const whisper: SpeechProvider = {
-  name: "OpenAI's Whisper",
-  async supports(_task, lang) { return whisperReady() && HEARS.has(lang) && !(await refusedElsewhere()); },
-  /** Two listeners hear the same words. The conversation then uses whichever answer fits the question. */
+  name: "Whisper, run by Groq",
+  async supports(task, lang) { return task === "asr" && whisperReady() && HEARS.has(lang); },
   async transcribe(wav, lang, open = false) {
-    const order = WEAK.has(lang) || open ? [SECOND, WHISPER] : [WHISPER, SECOND];
-    const jobs = order.map((m) => hear(m, wav, lang, open));
-    const first = await Promise.any(jobs).catch(() => { throw unavailable("Speech recognition"); });
-    // The slower one gets a moment more. The passenger should not wait long for a second opinion.
-    const all = await Promise.all(jobs.map((j) => Promise.race([j.catch(() => ""), new Promise<string>((r) => setTimeout(r, first ? 1200 : 6000, ""))])));
-    return [...new Set(all.filter(Boolean))];
+    for (const model of MODELS) {
+      try { const text = await hear(model, wav, lang, open); return text ? [text] : []; }
+      catch (e) {
+        // A wrong or withdrawn key. Asking again at once would not help.
+        if (/returned 40[13]\b/.test(String(e))) { downUntil = Date.now() + 12e4; log.warn("voice.key_refused", { error: e }); break; }
+      }
+    }
+    throw unavailable("Speech recognition");
   },
-  async synthesize(text, lang, gender) {
-    const key = `${lang}:${gender}:${text}`, hit = kept.get(key);
-    if (hit) return hit;
-    const r = await say(text, lang, gender);
-    if (same(text, lang)) { if (kept.size >= 80) kept.delete(kept.keys().next().value!); kept.set(key, r); }
-    return r;
-  },
+  async synthesize() { throw unavailable("Speech"); },
 };

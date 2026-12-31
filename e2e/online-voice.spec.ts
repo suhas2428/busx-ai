@@ -18,7 +18,7 @@ test.use({ permissions: ["microphone"], launchOptions: { args: ["--use-fake-devi
 
 async function online(page: Page, o: { hears: string[][]; down?: "say" | "hear" }) {
   const log = { said: [] as string[], heard: [] as { language: string; open: boolean }[] }, hears = [...o.hears];
-  await page.route("**/api/voice/language", async (r) => { const a = await (await r.fetch()).json(); await r.fulfill({ json: { provider: "OpenAI's Whisper", languages: a.languages.map((l: object) => ({ ...l, listen: true, speak: true })) } }); });
+  await page.route("**/api/voice/language", async (r) => { const a = await (await r.fetch()).json(); await r.fulfill({ json: { provider: "Whisper, run by Groq", languages: a.languages.map((l: object) => ({ ...l, listen: true, speak: true })) } }); });
   await page.route("**/api/voice/synthesize", (r) => { if (o.down === "say") return r.fulfill({ status: 503, json: {} }); log.said.push(r.request().postDataJSON().text); return r.fulfill({ contentType: "audio/wav", body: wav(1, () => 0.01) }); });
   await page.route("**/api/voice/recognize", (r) => { const b = r.request().postDataJSON(); log.heard.push({ language: b.language, open: b.open }); return o.down === "hear" ? r.fulfill({ status: 503, json: {} }) : r.fulfill({ json: { guesses: hears.shift() ?? [] } }); });
   return log;

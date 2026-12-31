@@ -63,7 +63,7 @@ POST /api/voice/conversation ─► conversation engine ─► booking service �
 
 - **Opening the app starts the conversation.** The assistant speaks, plays a tone and listens on every booking screen, through silence and lost connections, until it hears "stop listening". Two things belong to the browser and cannot be skipped by any website: its own microphone question, once per device, and in some browsers one touch before the first sound. An app installed on the home screen may speak without that touch.
 - **What is heard is what is shown.** If a device has no voice for a language, a Hindi voice reads the same words written in Hindi letters.
-- **Two listeners.** Whisper and a second recogniser hear each answer, and the one that fits the question is used. English words written in Indian scripts, such as "நோ நீட்" for "no need", are understood. If the online service fails, the browser's own speech takes over.
+- **Whisper listens.** English words written in Indian scripts, such as "நோ நீட்" for "no need", are understood. If Whisper does not answer, the browser's own recognition takes over.
 - **Heard twice before it is refused.** The recogniser's other guesses are checked against the question that was asked, and anything unusable is repeated back with the choices.
 - **Only "pay now" pays.** Said aloud after hearing the total. "Yes", typed words and reloads never start a payment.
 - **One engine for every input.** Voice, text and buttons send the same actions, so any screen can continue any conversation.
@@ -87,7 +87,7 @@ Set `DEMO_MODE="false"`. A service without credentials then reports an error ins
 | --- | --- | --- |
 | Bus inventory | `BUS_PROVIDER_URL`, `BUS_PROVIDER_API_KEY` | A contract with an inventory partner. Map its fields in `src/server/bus/http.ts`, and match its city and stop IDs. |
 | Razorpay | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | A webhook to `/api/payments/webhook` for `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed` |
-| Whisper and voices (Vercel AI Gateway) | None on Vercel, or `AI_GATEWAY_API_KEY` elsewhere | A card on the Vercel team (AI Gateway page), which unlocks its free credit. The site tries again by itself every time the maintenance schedule runs. Audio goes to OpenAI and reply text to Google, and is not stored here. Without it the browser's own speech is used, which may send audio to the browser's maker. `GET /api/voice/check?language=ta` shows whether it works. Daily limits for the whole site are in the two `src/app/api/voice` routes. |
+| Whisper (Groq) | `GROQ_API_KEY` | A free Groq account. It only listens; the device's own voice speaks. Speech is sent to Groq and not stored here. When the free allowance is used up, or without a key, the browser's own recognition is used, which may send audio to the browser's maker. `GET /api/voice/check?language=ta` shows whether it works. |
 | BHASHINI | `BHASHINI_USER_ID`, `BHASHINI_API_KEY`, `BHASHINI_PIPELINE_ID` | An approved account. Adds translation, and speech for the languages Whisper does not cover. |
 | Claude | `ANTHROPIC_API_KEY` | For free-form speech. Without it, built-in rules handle common phrases. The default model needs 30-day data retention on the account. |
 | WhatsApp Cloud API | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` | An approved ticket template |

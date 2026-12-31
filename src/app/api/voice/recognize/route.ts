@@ -10,7 +10,7 @@ const body = z.object({ language: z.enum(LANGUAGE_CODES), /** The language is st
 export const POST = route({ access: "guest", body, limit: 40 }, async ({ body }) => {
   const p = await speechFor("asr", body.language);
   if (!p) throw unavailable("Speech recognition");
-  // One ceiling for the whole site, so nobody can run up the bill. Past it, browsers use their own speech.
+  // One ceiling for the whole site, so nobody can use up the free allowance on their own. Past it, browsers use their own speech.
   await rateLimit("voice:hear:day", 2000, 86_400);
   return { guesses: await p.transcribe(body.audio, body.language, body.open) };
 });

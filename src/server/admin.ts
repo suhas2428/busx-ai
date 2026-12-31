@@ -50,7 +50,7 @@ export async function services() {
     configured: [
       { name: "Bus inventory", mode: bus ? (bus.isDemo ? "demo" : "live") : "off", needs: "BUS_PROVIDER_URL, BUS_PROVIDER_API_KEY" },
       { name: "Payments", mode: pay ? (pay.isDemo ? "demo" : "live") : "off", needs: "RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET" },
-      { name: "Voice (Whisper, Vercel AI Gateway)", mode: whisperReady() ? "live" : "browser", needs: "AI_GATEWAY_API_KEY, or a Vercel deployment with AI Gateway credit" },
+      { name: "Listening (Whisper on Groq)", mode: whisperReady() ? "live" : "browser", needs: "GROQ_API_KEY" },
       { name: "Voice and translation (BHASHINI)", mode: voiceProvider() ? "live" : "browser", needs: "BHASHINI_USER_ID, BHASHINI_API_KEY, BHASHINI_PIPELINE_ID" },
       { name: "Language understanding (Claude)", mode: e.ANTHROPIC_API_KEY ? "live" : "rules", needs: "ANTHROPIC_API_KEY" },
       { name: "WhatsApp", mode: n.WHATSAPP ?? mode(false), needs: "WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN" },
