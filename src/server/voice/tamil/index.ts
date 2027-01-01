@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import type { InferenceSession } from "onnxruntime-node";
 import { log } from "@/lib/logger";
@@ -17,9 +18,11 @@ const ID = new Map(VOCAB.map((c, i) => [c, i]));
 interface Model { ort: typeof import("onnxruntime-node"); words: InferenceSession; sound: InferenceSession }
 let model: Promise<Model> | null = null;
 const load = () => (model ??= (async () => {
-  const began = Date.now(), ort = await import("onnxruntime-node"), o: InferenceSession.SessionOptions = { intraOpNumThreads: 2, interOpNumThreads: 1 };
+  const began = Date.now(), ort = await import("onnxruntime-node"), cpus = Math.min(4, availableParallelism());
+  // Threads that wait by spinning take the processor from the one that works, which on a small server makes everything slower.
+  const o: InferenceSession.SessionOptions = { intraOpNumThreads: cpus, interOpNumThreads: 1, extra: { session: { intra_op: { allow_spinning: "0" }, set_denormal_as_zero: "1" } } };
   const [words, sound] = await Promise.all([ort.InferenceSession.create(join(DIR, "words.onnx"), o), ort.InferenceSession.create(join(DIR, "sound.onnx"), o)]);
-  log.info("voice.tamil_ready", { ms: Date.now() - began });
+  log.info("voice.tamil_ready", { ms: Date.now() - began, cpus });
   return { ort, words, sound };
 })().catch((e) => { model = null; throw e; }));
 

@@ -3,7 +3,7 @@ import { inDevanagari } from "./borrow";
 import { clipName, hasClip } from "./clips";
 import type { LanguageService } from "./LanguageService";
 import { toWav } from "./MicrophoneController";
-import { rankVoices, sentences, speakable } from "./speakable";
+import { breaths, rankVoices, sentences, speakable } from "./speakable";
 
 export interface SpeakOptions { rate: number; gender: "male" | "female"; voice?: string; /** Called when the first sound is about to be heard. */ started?(): void }
 /** "blocked" means the browser wants a tap or a key press before any page may make sound. */
@@ -39,8 +39,9 @@ export class SpeechSynthesisService {
 
   async speak(text: string, lang: LanguageCode, o: SpeakOptions): Promise<Spoken> {
     this.stop();
-    const id = ++this.run, parts = sentences(speakable(text, lang));
+    const id = ++this.run;
     let engine = this.langs.speak(lang), begun = false;
+    const parts = sentences(speakable(text, lang)).flatMap((s) => (lang === "ta" && engine === "server" && !hasClip(s) ? breaths(s) : [s]));
     const start = () => { if (!begun && id === this.run) { begun = true; o.started?.(); } };
     for (let i = 0; i < parts.length; i++) {
       let r: Spoken = "failed";
@@ -51,8 +52,8 @@ export class SpeechSynthesisService {
           if (ready && engine === "server") this.wake(lang, o);
           const blob = await this.fetch(parts[i], lang, o);
           if (id !== this.run) return "stopped";
-          // The next sentence is fetched while this one is heard, so there is no gap between them.
-          if (parts[i + 1] && (engine === "server" || (lang === "ta" && hasClip(parts[i + 1])))) void this.fetch(parts[i + 1], lang, o).catch(() => undefined);
+          // The next ones are fetched while this one is heard, so there is no gap between them.
+          for (const next of parts.slice(i + 1, i + 3)) if (engine === "server" || (lang === "ta" && hasClip(next))) void this.fetch(next, lang, o).catch(() => undefined);
           start();
           r = await this.play(blob, parts[i], o.rate);
         } catch {

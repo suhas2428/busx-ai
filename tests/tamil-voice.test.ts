@@ -6,7 +6,7 @@ import { speechFor } from "@/server/voice";
 import { sayTamil, toWav } from "@/server/voice/tamil";
 import { inTamil, inTamilLetters, tamilNumber } from "@/server/voice/tamil/text";
 import { clipName, hasClip } from "@/voice/clips";
-import { sentences, speakable } from "@/voice/speakable";
+import { breaths, sentences, speakable } from "@/voice/speakable";
 
 const spoken = (t: string) => inTamil(speakable(t, "ta"));
 
@@ -23,6 +23,10 @@ describe("writing for the Tamil voice", () => {
     expect(spoken("Chennai Central Bus Stand")).toBe("சென்னை சென்ட்ரல் பஸ் ஸ்டாண்ட்"); expect(spoken("BUSX AI-க்கு")).toBe("பஸ் எக்ஸ் ஏஐக்கு");
     expect(inTamilLetters("Suhas")).toBe("சுஹாஸ்"); expect(inTamilLetters("Hemalatha")).toBe("ஹேமலதா");
     for (const c of CITIES) expect(spoken(c.name)).toBe(cityName(c.id, "ta"));
+  });
+  it("breaks a long sentence at its commas, and loses no word", () => {
+    const t = "நான் குறித்தது: Asha Raman, 34, 9 8 7 6 5, 4 3 2 1 0."; expect(breaths(t).length).toBeGreaterThan(1); expect(breaths(t).join(" ")).toBe(t); for (const b of breaths(t)) expect(b.length).toBeGreaterThan(7);
+    expect(breaths("1, Chennai Central.")).toEqual(["1, Chennai Central."]);
   });
   it("leaves nothing the voice cannot read", () => {
     for (const [k, p] of Object.entries(PHRASES.ta!)) expect(spoken(p.replace(/\{\w+\}/g, "Kaveri 12 L5")).replace(/[\u0b80-\u0bff ,.!?;:()'-]/g, ""), k).toBe("");
