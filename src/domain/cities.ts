@@ -106,8 +106,22 @@ function distance(a: string, b: string): number {
   return prev[b.length];
 }
 
-/** A likely misheard Latin-script city. Always confirmed with the passenger, never applied directly. */
+/** The nearest town to a word in an Indian script. The start of the word is compared, because endings such as "to" and "from" are joined to it. */
+function guessNative(text: string): string | null {
+  let best: { id: string; d: number } | null = null;
+  for (const w of norm(text).match(/[\u0900-\u0d7f]{4,}/g) ?? []) for (const c of CITIES) for (const n of [...c.native, ...(c.mr ? [c.mr] : [])].map(norm)) {
+    if (n.length < 5) continue;
+    const d = Math.min(...[-1, 0, 1].map((k) => distance(w.slice(0, n.length + k), n)));
+    // Listeners rarely get the first sound wrong, so a different one must be the only difference.
+    if (d <= (w[0] === n[0] ? Math.floor(n.length / 3) : 1) && (!best || d / n.length < best.d)) best = { id: c.id, d: d / n.length };
+  }
+  return (best as { id: string } | null)?.id ?? null;
+}
+
+/** A likely misheard city. Always confirmed with the passenger, never applied directly. */
 export function guessCity(text: string): string | null {
+  const native = guessNative(text);
+  if (native) return native;
   const all = norm(text).match(/[a-z]+/g) ?? [], words = all.filter((w) => w.length >= 5);
   let best: { id: string; d: number } | null = null;
   for (const w of words) for (const c of CITIES) for (const n of [c.name, ...c.aliases]) {

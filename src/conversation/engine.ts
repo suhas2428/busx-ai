@@ -197,13 +197,13 @@ export class ConversationManager {
     // Corrections to earlier answers are welcome at any point.
     const changed = await this.applyJourney(n, step);
     if (n.intent === "change" && !changed) return this.changeByName(text, step);
+    if (n.guess && !c.pending) { c.pending = { kind: "city", role: step === "SOURCE" ? "source" : "destination", ids: [n.guess] }; return; }
     if (changed) { if (["SOURCE", "DESTINATION", "DATE", "TIME", "PASSENGERS", "BUS_TYPE", "PREFERENCES", "START", "LANGUAGE"].indexOf(step) < 0 && !this.out.length) this.add("updated"); return; }
 
     switch (step) {
       case "LANGUAGE": if (n.intent === "book" || n.yes) { c.languageSet = c.started = true; return; } return this.sorry();
       case "START": if (n.intent === "book" || n.yes) { c.started = true; return; } return this.sorry();
       case "SOURCE": case "DESTINATION":
-        if (n.guess) { c.pending = { kind: "city", role: step === "SOURCE" ? "source" : "destination", ids: [n.guess] }; return; }
         return this.sorry();
       case "CONFIRM_ROUTE": case "CONFIRM_DATE": case "CONFIRM_POINTS": case "SUMMARY":
         if (n.no) return this.onYesNo(false);

@@ -40,7 +40,14 @@ describe("pronunciation", () => {
 
 describe("mishearing", () => {
   it.each([["chinnai", "chennai"], ["my sore", "mysuru"], ["koimbatoor", "coimbatore"], ["tiru pati", "tirupati"], ["heather bad", "hyderabad"], ["madhurai", "madurai"]])("%s sounds like %s", (t, id) => expect(guessCity(t)).toBe(id));
-  it.each(["yes please", "tomorrow evening", "I do not know"])("%s is not a city", (t) => expect(guessCity(t)).toBeNull());
+  it.each([["செல்லையே", "chennai"], ["மதுரே", "madurai"], ["चेनई", "chennai"], ["చెన్నయ్", "chennai"], ["മുംബെ", "mumbai"], ["दिल्लि", "delhi"]])("%s is probably %s", (t, id) => expect(guessCity(t)).toBe(id));
+  it("asks about a misheard town in Tamil, and keeps the rest of the sentence", async () => {
+    const { act, hear } = await talk(); await act({ type: "setLanguage", code: "ta" }); await hear("புக் பஸ்"); await hear("மதுரை");
+    const r = await hear("நாளை மாலை செல்லையே.");
+    expect(r.context.pending).toMatchObject({ kind: "city", ids: ["chennai"] }); expect(r.context.travelDate).toBeTruthy(); expect(r.context.destination).toBeFalsy();
+    expect((await hear("ஆமா")).context.destination).toBe("chennai");
+  });
+  it.each(["yes please", "tomorrow evening", "I do not know", "நாளை மாலை", "தெரியவில்லை", "இல்லை", "कल शाम को"])("%s is not a city", (t) => expect(guessCity(t)).toBeNull());
   it("hears number words that recognisers misspell", () => { expect(soundsLikeNumber("to")).toBe("2"); expect(soundsLikeNumber("option for")).toBe("option 4"); expect(soundsLikeNumber("I want to go")).toBe("I want to go"); });
   it("uses the guess that answers the question", async () => {
     const { hear, say } = await talk();
