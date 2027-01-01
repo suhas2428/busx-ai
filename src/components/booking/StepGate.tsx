@@ -13,7 +13,7 @@ export function StepGate({ steps, children, back }: { steps: Step[]; children(j:
   useEffect(() => { if (!journey && !asked.current) { asked.current = true; void open(); } }, [journey, open]);
   if (!journey) return notice ? <div className="card p-6"><p>{notice}</p><Button className="mt-4" onClick={() => void open()}>Try again</Button></div> : <Loading label="Loading your journey" />;
   if (steps.includes(journey.reply.step)) return children(journey);
-  const to = screenFor(journey.reply.step, journey.context) ?? "/assistant";
+  const to = screenFor(journey.reply.step, journey.context) ?? "/";
   return (
     <div className="card p-6">
       <h1>{back ? "You have already done this step" : "This step comes later"}</h1>

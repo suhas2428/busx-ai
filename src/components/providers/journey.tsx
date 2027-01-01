@@ -238,14 +238,14 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
     setJourney(j);
     now.current.journey = j;
     const at = now.current.path;
-    if (stay || !(at === "/assistant" || at === "/search" || at.startsWith("/book"))) return;
+    if (stay || !(at === "/" || at === "/assistant" || at.startsWith("/book"))) return;
     const to = screenFor(j.reply.step, j.context);
     // These screens have no assistant. In a spoken conversation the reply has already said what is on them.
     if (j.reply.effect === "openTrips") { if (!now.current.live) router.push("/bookings"); }
     else if (j.reply.effect === "openTicket" && j.context.bookingId) { if (!now.current.live) router.push(`/ticket/${j.context.bookingId}`); }
     else if (to && to !== at) router.push(to);
-    // Earlier questions belong to the assistant.
-    else if (!to && at.startsWith("/book")) router.push("/assistant");
+    // Earlier questions are the boxes on the home page.
+    else if (!to && at.startsWith("/book")) router.push("/");
   }, [router]);
 
   const send = useCallback(async (body: object, o: { stay?: boolean; greet?: boolean } = {}): Promise<Journey | null> => {

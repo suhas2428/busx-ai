@@ -28,7 +28,7 @@ const body = (page: Page) => page.locator("body").click({ position: { x: 5, y: 3
 test("Whisper listens, an online voice answers, and the screen shows the same words", async ({ page }) => {
   await fakeSpeech(page); await prefs(page, { language: null });
   const log = await online(page, { hears: [["தமிழ்", "Tamil"], ["சென்னையிலிருந்து பெங்களூருக்கு"]] });
-  await page.goto("/"); await page.waitForURL("**/assistant");
+  await page.goto("/");
   await expect(page.getByText("Welcome to BUSX AI").first()).toBeVisible();
   await body(page);
   await expect(page.locator('p[lang="ta"]').filter({ hasText: "பெங்களூரு" }).first()).toBeVisible({ timeout: 25_000 });
@@ -54,7 +54,7 @@ test("when Whisper is down, the browser's listener takes over", async ({ page })
 
 test("a device with no Tamil voice still says the Tamil words on the screen", async ({ page }) => {
   await fakeSpeech(page, { voices: ["en-IN", "hi-IN"] }); await prefs(page, { language: "ta" });
-  await page.goto("/"); await page.waitForURL("**/assistant");
+  await page.goto("/");
   await expect(page.locator('p[lang="ta"]').first()).toContainText("வணக்கம்");
   await expect.poll(async () => (await speech(page).log()).spoken[0]).toMatch(/^वणक्कम्/);
   await speech(page).hear("நோ நீட்");
@@ -64,7 +64,7 @@ test("a device with no Tamil voice still says the Tamil words on the screen", as
 });
 test("what is heard is on the screen, even when only an English voice exists", async ({ page }) => {
   await fakeSpeech(page, { voices: ["en-IN"], endless: true }); await prefs(page, { language: "ta" });
-  await page.goto("/"); await page.waitForURL("**/assistant");
+  await page.goto("/");
   await expect.poll(async () => (await speech(page).log()).spoken[0]).toMatch(/no voice for Tamil/);
   await expect(page.locator('p[lang="en"]').first()).toHaveText(/^This device has no voice for Tamil/);
 });
@@ -72,7 +72,7 @@ test("what is heard is on the screen, even when only an English voice exists", a
 test("the welcome does not wait for the browser's microphone question", async ({ page }) => {
   await fakeSpeech(page); await prefs(page); await page.context().clearPermissions();
   await page.addInitScript(() => { const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); let open: () => void; const wait = new Promise<void>((r) => { open = r; }); (window as unknown as { allow(): void }).allow = () => open(); navigator.mediaDevices.getUserMedia = async (c) => { await wait; return real(c); }; });
-  await page.goto("/"); await page.waitForURL("**/assistant");
+  await page.goto("/");
   await expect.poll(async () => (await speech(page).log()).spoken.join(" ")).toMatch(/Welcome to Bus X/);
   await expect(page.getByText("Choose Allow").first()).toBeVisible();
   expect((await speech(page).log()).listens).toBe(0);

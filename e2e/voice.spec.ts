@@ -5,7 +5,9 @@ test.use({ launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-
 /** One touch on an empty part of the page. Nothing after this presses anything. */
 const touch = (page: Page) => page.locator("body").click({ position: { x: 5, y: 300 } });
 /** Opening the app is all it takes. */
-const start = async (page: Page) => { await page.goto("/"); await page.waitForURL("**/assistant"); };
+const start = async (page: Page) => { await page.goto("/"); };
+/** The voice bar folds its typing box away on small screens. */
+const more = (page: Page) => page.getByRole("button", { name: "More", exact: true }).click();
 const heardAloud = (page: Page, text: string | RegExp) => expect.poll(async () => (await speech(page).log()).spoken.join(" "), { timeout: 15_000 }).toMatch(text);
 
 test("a blind passenger opens the app and books a whole ticket by ear alone", async ({ page }) => {
@@ -47,10 +49,27 @@ test("a blind passenger opens the app and books a whole ticket by ear alone", as
   expect((await s.log()).overlap).toBe(false);
 });
 
+test("the booking form fills in as the passenger speaks", async ({ page }) => {
+  await fakeSpeech(page); await prefs(page); await start(page);
+  const s = speech(page), d = day();
+  await s.hear("Chennai to Madurai");
+  await expect(page.getByLabel("From")).toHaveValue("chennai"); await expect(page.getByLabel("To", { exact: true })).toHaveValue("madurai");
+  await s.hear("yes"); await s.hear(d.words);
+  await expect(page.getByLabel("Travel date")).toHaveValue(d.iso);
+  // A box changed by hand stays as it was set, and the search uses it.
+  await page.getByLabel("To", { exact: true }).selectOption("bengaluru");
+  await page.getByRole("button", { name: "Search buses" }).click();
+  await page.waitForURL("**/book/results");
+  await expect(page.getByText("Chennai to Bengaluru").first()).toBeVisible();
+  await page.getByRole("link", { name: "Home" }).first().click();
+  await expect(page.getByLabel("To", { exact: true })).toHaveValue("bengaluru");
+  await page.getByRole("link", { name: "Continue booking" }).click();
+  await page.waitForURL("**/book/results");
+});
+
 test("the conversation picks itself up after a reload", async ({ page }) => {
   await page.context().grantPermissions(["microphone"]);
   await fakeSpeech(page); await prefs(page, { voiceStarted: true }); await page.goto("/");
-  await page.waitForURL("**/assistant");
   await heardAloud(page, /Welcome to Bus X/);
   await speech(page).hear("Chennai to Bengaluru");
   await heardAloud(page, /travelling from Chennai to Bengaluru/);
@@ -111,7 +130,7 @@ test("silence and lost connections never leave the passenger looking for a butto
   const n = (await s.log()).listens;
   await page.waitForTimeout(1500);
   expect((await s.log()).listens).toBe(n);
-  await page.locator("p.text-center").first().click();
+  await page.getByRole("heading", { level: 1 }).click();
   await s.hear("Chennai to Bengaluru");
   await heardAloud(page, /travelling from Chennai/);
 });
@@ -119,7 +138,7 @@ test("silence and lost connections never leave the passenger looking for a butto
 test("typing is not interrupted by the microphone, and leaving closes it", async ({ page }) => {
   await fakeSpeech(page); await prefs(page); await start(page);
   const s = speech(page);
-  await s.waitListening();
+  await s.waitListening(); await more(page);
   await page.getByLabel("Type your answer").fill("Chennai to Bengaluru");
   await expect(page.getByRole("button", { name: "Stop listening" })).toHaveCount(0);
   await page.getByLabel("Type your answer").press("Enter");
@@ -145,7 +164,7 @@ test("a blocked microphone is explained aloud, and typing still works", async ({
   await start(page);
   await heardAloud(page, /microphone is blocked/);
   await expect(page.getByText("The microphone is blocked").first()).toBeVisible();
-  expect((await speech(page).log()).listens).toBe(0);
+  expect((await speech(page).log()).listens).toBe(0); await more(page);
   await page.getByLabel("Type your answer").fill("Chennai to Bengaluru"); await page.getByLabel("Type your answer").press("Enter");
   await expect(page.getByText("travelling from Chennai to Bengaluru").first()).toBeVisible();
 });
@@ -153,14 +172,14 @@ test("a blocked microphone is explained aloud, and typing still works", async ({
 test("works in a browser with no speech support at all", async ({ page }) => {
   await page.addInitScript(() => { for (const k of ["SpeechRecognition", "webkitSpeechRecognition", "speechSynthesis"]) { delete (window as unknown as Record<string, unknown>)[k]; Object.defineProperty(window, k, { value: undefined, configurable: true }); } });
   await prefs(page); await start(page);
-  await expect(page.getByText("Voice input is not available in this browser")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Voice is not available" })).toBeDisabled(); await more(page);
   await page.getByLabel("Type your answer").fill("Chennai to Bengaluru"); await page.getByLabel("Type your answer").press("Enter");
   await expect(page.getByText("travelling from Chennai to Bengaluru").first()).toBeVisible();
 });
 
 test("text-only mode is silent", async ({ page }) => {
   await fakeSpeech(page); await prefs(page, { textOnly: true });
-  await page.goto("/"); expect(new URL(page.url()).pathname).toBe("/"); await page.getByRole("button", { name: "Start My Journey" }).click(); await page.waitForURL("**/assistant");
+  await page.goto("/"); await page.getByRole("link", { name: "Assistant" }).first().click(); await page.waitForURL("**/assistant");
   await expect(page.getByRole("list", { name: "Conversation so far" })).toContainText("BUSX AI");
   const log = await speech(page).log();
   expect(log.spoken).toEqual([]); expect(log.listens).toBe(0);

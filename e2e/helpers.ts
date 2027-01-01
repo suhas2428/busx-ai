@@ -18,7 +18,7 @@ export { expect };
 export const day = (n = 3 + rand(50)) => { const d = new Date(Date.now() + n * 864e5 + 5.5 * 36e5); return { iso: d.toISOString().slice(0, 10), words: `${d.getUTCDate()} ${d.toLocaleString("en-GB", { month: "long", timeZone: "UTC" })}` }; };
 
 export async function prefs(page: Page, p: object = {}) {
-  await page.context().addCookies([{ name: "busx_prefs", value: encodeURIComponent(JSON.stringify({ language: "en", introSeen: true, ...p })), url: test.info().project.use.baseURL! }]);
+  await page.context().addCookies([{ name: "busx_prefs", value: encodeURIComponent(JSON.stringify({ v: 2, language: "en", ...p })), url: test.info().project.use.baseURL! }]);
 }
 export async function axe(page: Page, what: string) {
   // Colours are measured once entrance animations have settled.
@@ -35,12 +35,12 @@ export async function sayTyped(page: Page, text: string) {
   await done;
 }
 export async function searchForm(page: Page, o: { date?: string; passengers?: number } = {}) {
-  await page.goto("/search");
+  await page.goto("/");
   await page.getByLabel("From").selectOption({ label: "Chennai, Tamil Nadu" });
   await page.getByLabel("To", { exact: true }).selectOption({ label: "Bengaluru, Karnataka" });
   await page.getByLabel("Travel date").fill(o.date ?? day().iso);
   for (let i = 1; i < (o.passengers ?? 1); i++) await page.getByRole("button", { name: "One more" }).click();
-  await page.getByRole("button", { name: "Find buses" }).click();
+  await page.getByRole("button", { name: "Search buses" }).click();
   await page.waitForURL("**/book/results");
 }
 export async function toPassengers(page: Page, seats = 1, option = 1 + rand(6)) {

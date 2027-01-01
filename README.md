@@ -61,6 +61,7 @@ POST /api/voice/conversation ─► conversation engine ─► booking service �
         └── reply + screen state                                              └► messages
 ```
 
+- **The home page is an ordinary booking page.** From, To, date and passengers are boxes on the screen, and they fill in by themselves as the passenger speaks. Either way leads to the same booking.
 - **Opening the app starts the conversation.** The assistant speaks, plays a tone and listens on every booking screen, through silence and lost connections, until it hears "stop listening". Two things belong to the browser and cannot be skipped by any website: its own microphone question, once per device, and in some browsers one touch before the first sound. An app installed on the home screen may speak without that touch.
 - **What is heard is what is shown.** If a device has no voice for a language, a Hindi voice reads the same words written in Hindi letters.
 - **Whisper listens.** English words written in Indian scripts, such as "நோ நீட்" for "no need", are understood. If Whisper does not answer, the browser's own recognition takes over.

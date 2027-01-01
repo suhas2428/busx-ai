@@ -1,5 +1,5 @@
 "use client";
-import { Accessibility, CircleHelp, Globe, Mic, Search, TicketCheck, UserRound } from "lucide-react";
+import { Accessibility, CircleHelp, Globe, House, Mic, TicketCheck, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/brand/Logo";
@@ -7,7 +7,7 @@ import { usePrefs } from "@/components/providers/prefs";
 import { language } from "@/domain/languages";
 
 export const NAV = [
-  { href: "/assistant", label: "Assistant", Icon: Mic }, { href: "/search", label: "Search", Icon: Search }, { href: "/bookings", label: "My trips", Icon: TicketCheck },
+  { href: "/", label: "Home", Icon: House }, { href: "/bookings", label: "My trips", Icon: TicketCheck }, { href: "/assistant", label: "Assistant", Icon: Mic },
   { href: "/help", label: "Help", Icon: CircleHelp }, { href: "/profile", label: "Profile", Icon: UserRound },
 ];
 const here = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
@@ -17,7 +17,7 @@ export function Header({ still }: { still?: boolean }) {
   const path = usePathname(), { prefs } = usePrefs();
   const l = language(prefs.language ?? "en");
   return (
-    <header className={`no-print top-0 z-40 border-b border-line bg-bg ${still ? "lg:sticky" : "sticky"}`}>
+    <header className={`band no-print top-0 z-40 ${still ? "lg:sticky" : "sticky"}`}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-accent focus:px-4 focus:py-3 focus:text-on-accent">Skip to content</a>
       <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-2 px-4">
         <Link href="/" aria-label="BUSX AI home" className="mr-auto inline-flex min-h-12 items-center"><Logo /></Link>
@@ -32,7 +32,7 @@ export function BottomNav() {
   const path = usePathname();
   return (
     <nav aria-label="Main" className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-      <ul className="grid grid-cols-5">{NAV.map(({ href, label, Icon }) => <li key={href}><Link href={href} aria-current={here(path, href) ? "page" : undefined} className="flex min-h-16 flex-col items-center justify-center gap-0.5 text-[0.8rem] font-semibold text-soft aria-[current]:text-accent-ink"><Icon className="size-6" aria-hidden /><span>{label}</span></Link></li>)}</ul>
+      <ul className="grid grid-cols-5">{NAV.map(({ href, label, Icon }) => <li key={href}><Link href={href} aria-current={here(path, href) ? "page" : undefined} className="flex min-h-16 flex-col items-center justify-center gap-0.5 text-[min(0.8rem,3.4vw)] font-semibold text-soft aria-[current]:text-accent-ink"><Icon className="size-6" aria-hidden /><span>{label}</span></Link></li>)}</ul>
     </nav>
   );
 }

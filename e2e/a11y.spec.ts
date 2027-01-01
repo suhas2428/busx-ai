@@ -1,6 +1,6 @@
 import { axe, expect, prefs, searchForm, test } from "./helpers";
 
-const PAGES = ["/", "/assistant", "/search", "/language", "/bookings", "/profile", "/settings", "/help", "/how-it-works", "/login", "/register", "/missing-page"];
+const PAGES = ["/", "/assistant", "/language", "/bookings", "/profile", "/settings", "/help", "/how-it-works", "/login", "/register", "/missing-page"];
 for (const theme of ["dark", "light", "contrast"]) test(`every open page passes axe in the ${theme} theme`, async ({ page }) => {
   await prefs(page, { theme });
   for (const p of PAGES) { await page.goto(p); await axe(page, p); }
@@ -24,26 +24,14 @@ test("nothing scrolls sideways at 320 pixels or with the largest text, and targe
   await searchForm(page); await check("results");
 });
 
-test("reduced motion skips the intro and settings survive a reload", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  await page.waitForURL("**/assistant");
-  await expect(page.getByRole("button", { name: "Skip intro" })).toHaveCount(0);
+test("settings survive a reload", async ({ page }) => {
+  await page.goto("/search"); await page.waitForURL((u) => u.pathname === "/");
   await page.goto("/settings");
   await page.getByText("High contrast", { exact: true }).click();
   await page.getByText("Largest", { exact: true }).click();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
   await expect(page.getByRole("radio", { name: "Largest" })).toBeChecked();
-});
-
-test("the intro can be skipped and is shown once", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Skip intro" }).click();
-  await page.waitForURL("**/assistant");
-  await page.goto("/");
-  await page.waitForURL("**/assistant");
-  await expect(page.getByRole("button", { name: "Skip intro" })).toHaveCount(0);
 });
 
 test("replies are announced when the assistant's voice is off", async ({ page }) => {

@@ -4,8 +4,8 @@ test("books by typed conversation, then cancels, with every screen passing axe",
   test.setTimeout(75_000);
   await prefs(page, { language: null, screenReader: true });
   await page.goto("/");
-  await axe(page, "welcome");
-  await page.getByRole("button", { name: "Start My Journey" }).click();
+  await axe(page, "home");
+  await page.getByRole("link", { name: "Assistant" }).first().click(); await page.waitForURL("**/assistant");
   await expect(page.getByText("Which language would you prefer").first()).toBeVisible();
   await axe(page, "assistant");
   await sayTyped(page, "English");

@@ -17,7 +17,7 @@ export function LanguagePicker() {
     set({ language: code });
     if (!journey) await open({ language: code });
     const j = await act({ type: "setLanguage", code }, { stay: true });
-    if (j) { setMsg(j.reply.text.split(/(?<=[.।])\s/)[0]); router.push("/assistant"); }
+    if (j) { setMsg(j.reply.text.split(/(?<=[.।])\s/)[0]); router.push("/"); }
   }
   return (
     <div className="max-w-4xl">

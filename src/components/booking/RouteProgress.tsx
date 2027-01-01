@@ -1,5 +1,6 @@
 "use client";
-import { Check } from "lucide-react";
+import { ArrowLeftRight, Check } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useJourney } from "@/components/providers/journey";
 import { cityName } from "@/domain/cities";
@@ -15,7 +16,7 @@ export function RouteProgress() {
   const c = journey?.context;
   return (
     <div className="mb-7">
-      {c?.source && c.destination && <p className="mb-4 flex flex-wrap items-baseline gap-x-3"><span className="text-[1.15rem] font-bold">{cityName(c.source)} to {cityName(c.destination)}</span><span className="text-soft">{c.travelDate && shortDate(c.travelDate)}{c.passengerCount ? `, ${c.passengerCount} ${c.passengerCount === 1 ? "passenger" : "passengers"}` : ""}</span></p>}
+      {c?.source && c.destination && <div className="mb-5 flex items-center gap-3 rounded-xl border border-line bg-panel py-1.5 pr-2 pl-4"><p className="mr-auto flex min-w-0 flex-wrap items-baseline gap-x-3"><span className="text-[1.15rem] font-bold">{cityName(c.source)} to {cityName(c.destination)}</span><span className="text-soft">{c.travelDate && shortDate(c.travelDate)}{c.passengerCount ? `, ${c.passengerCount} ${c.passengerCount === 1 ? "passenger" : "passengers"}` : ""}</span></p>{at === 0 && <Link href="/" className="link inline-flex min-h-12 shrink-0 items-center gap-1.5 px-2"><ArrowLeftRight className="size-4.5" aria-hidden />Change<span className="sr-only"> route or date</span></Link>}</div>}
       <ol className="isolate flex" aria-label="Booking progress">
         {STOPS.map(([label], i) => (
           <li key={label} aria-current={i === at ? "step" : undefined} className="relative flex flex-1 flex-col items-center gap-1.5 text-center">

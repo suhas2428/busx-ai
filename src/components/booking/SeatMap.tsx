@@ -28,9 +28,9 @@ function Deck({ deck, seats, chosen, onToggle, busy }: { deck: SeatInfo["deck"];
     if (near) box.current?.querySelector<HTMLElement>(`[data-seat="${near.number}"]`)?.focus();
   };
   return (
-    <section aria-labelledby={`deck-${deck}`} className="card p-4">
+    <section aria-labelledby={`deck-${deck}`} className="rounded-t-[2.2rem] rounded-b-2xl border-2 border-edge bg-panel p-4 pt-5">
       <h2 id={`deck-${deck}`} className="mb-1 text-[1.1rem]">{title}</h2>
-      <p className="mb-3 text-[0.9rem] text-soft">Front of the bus</p>
+      <div className="mb-3 flex items-center justify-between border-b border-dashed border-edge pb-3 text-[0.9rem] text-soft"><span>{deck === "UPPER" ? "Front of the bus" : "Front of the bus, driver"}</span>{deck !== "UPPER" && <Wheel />}</div>
       <div ref={box} role="group" aria-label={`${title}. Use the arrow keys to move between seats.`} className="grid gap-2">
         {rows.map((r) => (
           <div key={r} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${cols}, 3.1rem)` }}>
@@ -51,6 +51,8 @@ function Deck({ deck, seats, chosen, onToggle, busy }: { deck: SeatInfo["deck"];
     </section>
   );
 }
+/** The driver's steering wheel, at the front right as on Indian roads. */
+function Wheel() { return <svg viewBox="0 0 32 32" className="size-7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><circle cx="16" cy="16" r="12.5" /><circle cx="16" cy="16" r="3.2" /><path d="M12.800 16H3.800M19.200 16h9M16 19.200v9" /></svg>; }
 export function SeatKey() {
   return (
     <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[0.95rem]" aria-label="Seat map key">

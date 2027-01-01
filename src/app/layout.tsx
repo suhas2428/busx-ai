@@ -24,10 +24,10 @@ import { currentUser } from "@/lib/auth";
 import { savedPreferences } from "@/server/account";
 
 export const metadata: Metadata = {
-  title: { default: "BUSX AI: book a bus with your voice", template: "%s | BUSX AI" },
+  title: { default: "BUSX AI: bus tickets across India", template: "%s | BUSX AI" },
   description: "Book bus tickets in India by speaking, typing or tapping, in the language you prefer.",
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f8fafc" }, { color: "#0b1220" }] };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#0b1220" };
 
 export default async function Layout({ children }: { children: React.ReactNode }) {
   const jar = await cookies();

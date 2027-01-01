@@ -39,7 +39,7 @@ test("a slow connection shows progress and does not send twice", async ({ page }
 });
 
 test("going offline explains itself and recovers", async ({ page, context }) => {
-  await prefs(page); await page.goto("/"); await page.waitForURL("**/assistant");
+  await prefs(page); await page.goto("/assistant");
   await expect(page.getByLabel("Type your answer")).toBeVisible();
   await context.setOffline(true);
   await page.getByLabel("Type your answer").fill("Chennai to Bengaluru"); await page.getByLabel("Type your answer").press("Enter");

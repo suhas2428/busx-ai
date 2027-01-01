@@ -17,7 +17,7 @@ export default async function Page() {
   return (
     <div className="max-w-3xl">
       <Heading>My trips</Heading>
-      {!all.length && <div className="card p-6"><h2>No trips yet</h2><p className="mt-1 text-soft">Bookings you make appear here.{(!user || user.role === "GUEST") && " Sign in to see trips from another device."}</p><div className="mt-4 flex flex-wrap gap-3"><LinkButton href="/assistant">Book a bus</LinkButton>{(!user || user.role === "GUEST") && <LinkButton look="secondary" href="/login?next=/bookings">Sign in</LinkButton>}</div></div>}
+      {!all.length && <div className="card p-6"><h2>No trips yet</h2><p className="mt-1 text-soft">Bookings you make appear here.{(!user || user.role === "GUEST") && " Sign in to see trips from another device."}</p><div className="mt-4 flex flex-wrap gap-3"><LinkButton href="/">Book a bus</LinkButton>{(!user || user.role === "GUEST") && <LinkButton look="secondary" href="/login?next=/bookings">Sign in</LinkButton>}</div></div>}
       {next.length > 0 && <List title="Upcoming" items={next} />}
       {past.length > 0 && <List title="Past and cancelled" items={past} />}
     </div>

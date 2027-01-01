@@ -21,12 +21,19 @@
   --tint: #002b36; --shade: none;
 }
 
+/* The navy strip across the top of every light page. */
+[data-theme="light"] .band {
+  --bg: #0b1220; --panel: #111c2e; --raised: #1a2940; --line: #2b3d59; --edge: #6b7f9e;
+  --ink: #ffffff; --soft: #b4c0d2; --accent-ink: #4fd3f8;
+}
+.band { background: var(--bg); color: var(--ink); }
+
 @theme inline {
   --color-bg: var(--bg); --color-panel: var(--panel); --color-raised: var(--raised); --color-line: var(--line); --color-edge: var(--edge);
   --color-ink: var(--ink); --color-soft: var(--soft); --color-accent: var(--accent); --color-accent-ink: var(--accent-ink); --color-on-accent: var(--on-accent);
   --color-blue: var(--blue); --color-blue-ink: var(--blue-ink); --color-ok: var(--ok); --color-ok-ink: var(--ok-ink); --color-warn-ink: var(--warn-ink);
   --color-bad: var(--bad); --color-bad-ink: var(--bad-ink); --color-tint: var(--tint);
-  --shadow-card: var(--shade);
+  --shadow-card: var(--shade); --shadow-float: 0 18px 48px -12px rgb(11 18 32 / 0.45);
   --font-sans: "Anek Latin Variable", "Anek Devanagari Variable", "Anek Tamil Variable", "Anek Telugu Variable", "Anek Kannada Variable", "Anek Malayalam Variable",
     "Anek Bangla Variable", "Anek Gujarati Variable", "Anek Gurmukhi Variable", "Anek Odia Variable", "Noto Sans Ol Chiki Variable", "Noto Sans Meetei Mayek Variable", system-ui, sans-serif;
 }
@@ -52,6 +59,10 @@
   .field { width: 100%; min-height: 3.25rem; border-radius: 0.875rem; border: 1.5px solid var(--edge); background: var(--bg); padding: 0.6rem 0.9rem; }
   .field[aria-invalid="true"] { border-color: var(--bad-ink); border-width: 2px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 1.25rem; box-shadow: var(--shade); }
+  .field.big { min-height: 3.75rem; font-size: 1.12rem; font-weight: 600; text-overflow: ellipsis; }
+  .chip { min-height: 2.9rem; border-radius: 999px; border: 1.5px solid var(--edge); padding: 0 1rem; font-weight: 600; }
+  .chip:hover { background: var(--raised); }
+  .chip[aria-pressed="true"] { border-color: var(--accent-ink); background: var(--tint); color: var(--accent-ink); }
   .link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; font-weight: 550; }
 }
 

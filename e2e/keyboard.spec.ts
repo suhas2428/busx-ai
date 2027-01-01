@@ -17,14 +17,14 @@ const press = async (page: Page, target: Locator) => { await tabTo(page, target)
 test("books a ticket with the keyboard alone", async ({ page }) => {
   test.setTimeout(75_000);
   await prefs(page, { screenReader: true });
-  await page.goto("/search");
+  await page.goto("/");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
   await tabTo(page, page.getByLabel("From")); await page.keyboard.type("Chennai");
   await tabTo(page, page.getByLabel("To", { exact: true })); await page.keyboard.type("Bengaluru");
   const [y, m, d] = day().iso.split("-");
   await tabTo(page, page.getByLabel("Travel date")); await page.keyboard.type(`${m}${d}${y}`);
-  await press(page, page.getByRole("button", { name: "Find buses" }));
+  await press(page, page.getByRole("button", { name: "Search buses" }));
   await page.waitForURL("**/book/results");
   await press(page, page.getByRole("button", { name: /^Choose option 2,/ }));
   await page.waitForURL("**/book/points");
