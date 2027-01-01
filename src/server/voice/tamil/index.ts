@@ -19,8 +19,7 @@ interface Model { ort: typeof import("onnxruntime-node"); words: InferenceSessio
 let model: Promise<Model> | null = null;
 const load = () => (model ??= (async () => {
   const began = Date.now(), ort = await import("onnxruntime-node"), cpus = Math.min(4, availableParallelism());
-  // Threads that wait by spinning take the processor from the one that works, which on a small server makes everything slower.
-  const o: InferenceSession.SessionOptions = { intraOpNumThreads: cpus, interOpNumThreads: 1, extra: { session: { intra_op: { allow_spinning: "0" }, set_denormal_as_zero: "1" } } };
+  const o: InferenceSession.SessionOptions = { intraOpNumThreads: cpus, interOpNumThreads: 1 };
   const [words, sound] = await Promise.all([ort.InferenceSession.create(join(DIR, "words.onnx"), o), ort.InferenceSession.create(join(DIR, "sound.onnx"), o)]);
   log.info("voice.tamil_ready", { ms: Date.now() - began, cpus });
   return { ort, words, sound };

@@ -39,11 +39,6 @@ export function sentences(text: string): string[] {
     return out;
   }, []);
 }
-/** A long sentence in parts that end at a comma, where a speaker would breathe. The first can be heard while the next is being made. */
-export function breaths(sentence: string): string[] {
-  if (sentence.length < 32) return [sentence];
-  return sentence.split(/(?<=[,:])\s+/).reduce<string[]>((out, s) => { if (out.length && (out[out.length - 1].length < 14 || s.length < 8)) out[out.length - 1] += ` ${s}`; else out.push(s); return out; }, []);
-}
 /** The question at the end of a reply, for asking again without repeating everything. */
 export function lastQuestion(text: string): string {
   const s = sentences(text), i = s.findLastIndex((x) => /[?？]/.test(x));

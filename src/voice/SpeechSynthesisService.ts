@@ -1,9 +1,9 @@
 import { language, type LanguageCode } from "@/domain/languages";
 import { inDevanagari } from "./borrow";
-import { clipName, hasClip } from "./clips";
+import { breaths, clipName, hasClip } from "./clips";
 import type { LanguageService } from "./LanguageService";
 import { toWav } from "./MicrophoneController";
-import { breaths, rankVoices, sentences, speakable } from "./speakable";
+import { rankVoices, sentences, speakable } from "./speakable";
 
 export interface SpeakOptions { rate: number; gender: "male" | "female"; voice?: string; /** Called when the first sound is about to be heard. */ started?(): void }
 /** "blocked" means the browser wants a tap or a key press before any page may make sound. */
@@ -41,11 +41,11 @@ export class SpeechSynthesisService {
     this.stop();
     const id = ++this.run;
     let engine = this.langs.speak(lang), begun = false;
-    const parts = sentences(speakable(text, lang)).flatMap((s) => (lang === "ta" && engine === "server" && !hasClip(s) ? breaths(s) : [s]));
+    const parts = sentences(speakable(text, lang)).flatMap((s) => (lang === "ta" && engine === "server" ? breaths(s, o.gender) : [s]));
     const start = () => { if (!begun && id === this.run) { begun = true; o.started?.(); } };
     for (let i = 0; i < parts.length; i++) {
       let r: Spoken = "failed";
-      const ready = lang === "ta" && hasClip(parts[i]);
+      const ready = lang === "ta" && hasClip(parts[i], o.gender);
       if (ready || engine === "server") {
         try {
           // A sentence recorded in advance starts at once. Meanwhile the voice on the server wakes up for the ones that are not.
@@ -53,7 +53,7 @@ export class SpeechSynthesisService {
           const blob = await this.fetch(parts[i], lang, o);
           if (id !== this.run) return "stopped";
           // The next ones are fetched while this one is heard, so there is no gap between them.
-          for (const next of parts.slice(i + 1, i + 3)) if (engine === "server" || (lang === "ta" && hasClip(next))) void this.fetch(next, lang, o).catch(() => undefined);
+          for (const next of parts.slice(i + 1, i + 3)) if (engine === "server" || (lang === "ta" && hasClip(next, o.gender))) void this.fetch(next, lang, o).catch(() => undefined);
           start();
           r = await this.play(blob, parts[i], o.rate);
         } catch {
@@ -127,9 +127,9 @@ export class SpeechSynthesisService {
     const key = `${lang}:${o.gender}:${text}`, hit = this.fetched.get(key);
     if (hit) return hit;
     const p = (async () => {
-      const clip = lang === "ta" && hasClip(text) ? await fetch(`/voice/ta/${clipName(text)}-${o.gender[0]}.mp3`, { signal: AbortSignal.timeout(6_000) }).catch(() => null) : null;
+      const clip = lang === "ta" && hasClip(text, o.gender) ? await fetch(`/voice/ta/${clipName(text)}-${o.gender[0]}.mp3`, { signal: AbortSignal.timeout(6_000) }).catch(() => null) : null;
       if (clip?.ok) return clip.blob();
-      const r = await fetch("/api/voice/synthesize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, language: lang, gender: o.gender }), signal: AbortSignal.timeout(12_000) });
+      const r = await fetch("/api/voice/synthesize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, language: lang, gender: o.gender }), signal: AbortSignal.timeout(20_000) });
       if (!r.ok) throw new Error("synthesis failed");
       return r.blob();
     })();

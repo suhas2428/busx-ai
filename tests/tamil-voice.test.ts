@@ -5,8 +5,8 @@ import { CITIES, cityName } from "@/domain/cities";
 import { speechFor } from "@/server/voice";
 import { sayTamil, toWav } from "@/server/voice/tamil";
 import { inTamil, inTamilLetters, tamilNumber } from "@/server/voice/tamil/text";
-import { clipName, hasClip } from "@/voice/clips";
-import { breaths, sentences, speakable } from "@/voice/speakable";
+import { breaths, clipName, hasClip } from "@/voice/clips";
+import { sentences, speakable } from "@/voice/speakable";
 
 const spoken = (t: string) => inTamil(speakable(t, "ta"));
 
@@ -24,9 +24,11 @@ describe("writing for the Tamil voice", () => {
     expect(inTamilLetters("Suhas")).toBe("சுஹாஸ்"); expect(inTamilLetters("Hemalatha")).toBe("ஹேமலதா");
     for (const c of CITIES) expect(spoken(c.name)).toBe(cityName(c.id, "ta"));
   });
-  it("breaks a long sentence at its commas, and loses no word", () => {
-    const t = "நான் குறித்தது: Asha Raman, 34, 9 8 7 6 5, 4 3 2 1 0."; expect(breaths(t).length).toBeGreaterThan(1); expect(breaths(t).join(" ")).toBe(t); for (const b of breaths(t)) expect(b.length).toBeGreaterThan(7);
-    expect(breaths("1, Chennai Central.")).toEqual(["1, Chennai Central."]);
+  it("breaks a sentence where it is recorded or at its commas, and loses no word", () => {
+    const t = "நான் குறித்தது: Asha Raman, 34, 9 8 7 6 5, 4 3 2 1 0."; expect(breaths(t, "female").length).toBeGreaterThan(1); expect(breaths(t, "male").join(" ")).toBe(t);
+    for (const [line, parts] of [["புறப்பாடு 5:50 AM, வருகை 2:50 PM.", 2], ["1, Chennai Central Bus Stand, 5:50 AM.", 2], ["கட்டணம் 480 ரூபாய்.", 1], ["ஏறும் இடம் Madurai Railway Station, 2:35 PM.", 2], ["இருக்கை L5 தேர்ந்தெடுக்கப்பட்டது.", 1], ["அதாவது சனி, 2 ஜனவரி, 2027.", 3], ["சென்னை முதல் மதுரை வரை, சனி, 2 ஜனவரி, 2027.", 4]] as const) {
+      const b = breaths(speakable(line, "ta"), "female"); expect(b, line).toHaveLength(parts); for (const x of b) expect(hasClip(x), x).toBe(true);
+    }
   });
   it("leaves nothing the voice cannot read", () => {
     for (const [k, p] of Object.entries(PHRASES.ta!)) expect(spoken(p.replace(/\{\w+\}/g, "Kaveri 12 L5")).replace(/[\u0b80-\u0bff ,.!?;:()'-]/g, ""), k).toBe("");
