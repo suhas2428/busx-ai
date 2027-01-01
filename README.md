@@ -35,6 +35,7 @@ Open http://localhost:3000. The admin dashboard is at `/admin`.
 | Command | What it covers |
 | --- | --- |
 | `npm test` | Booking, seat holds, payments, webhooks, refunds, conversation, languages, PDF tickets. |
+| `npm run voice:clips` | Records the common Tamil sentences again, after a phrase has changed. Needs `ffmpeg`. |
 | `npm run test:e2e` | A real browser against a production build: booking by text, form, voice and keyboard; failures; accessibility; admin. Run `npm run build` first. |
 | `npm run typecheck`, `npm run lint` | Types and code rules |
 
@@ -63,6 +64,7 @@ POST /api/voice/conversation ─► conversation engine ─► booking service �
 
 - **The home page is an ordinary booking page.** From, To, date and passengers are boxes on the screen, and they fill in by themselves as the passenger speaks. Either way leads to the same booking.
 - **Opening the app starts the conversation.** The assistant speaks, plays a tone and listens on every booking screen, through silence and lost connections, until it hears "stop listening". Two things belong to the browser and cannot be skipped by any website: its own microphone question, once per device, and in some browsers one touch before the first sound. An app installed on the home screen may speak without that touch.
+- **Tamil has a voice of its own.** It is a free, open model by AI4Bharat at IIT Madras, taught from recordings of Tamil speakers, and it runs inside this server. Numbers, times, fares, names and English words are written in Tamil first, so they are said the Tamil way. Common sentences are recorded in advance (`npm run voice:clips`) and start at once. Details and licence: [`models/tamil-voice`](models/tamil-voice/README.md).
 - **What is heard is what is shown.** If a device has no voice for a language, a Hindi voice reads the same words written in Hindi letters.
 - **Whisper listens.** English words written in Indian scripts, such as "நோ நீட்" for "no need", are understood. If Whisper does not answer, the browser's own recognition takes over.
 - **Heard twice before it is refused.** The recogniser's other guesses are checked against the question that was asked, and anything unusable is repeated back with the choices.
@@ -88,7 +90,7 @@ Set `DEMO_MODE="false"`. A service without credentials then reports an error ins
 | --- | --- | --- |
 | Bus inventory | `BUS_PROVIDER_URL`, `BUS_PROVIDER_API_KEY` | A contract with an inventory partner. Map its fields in `src/server/bus/http.ts`, and match its city and stop IDs. |
 | Razorpay | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | A webhook to `/api/payments/webhook` for `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed` |
-| Whisper (Groq) | `GROQ_API_KEY` | A free Groq account. It only listens; the device's own voice speaks. Speech is sent to Groq and not stored here. The free plan allows about 200 answers a day for the whole site (100 for each of two models). When it is used up, or without a key, the browser's own recognition is used, which may send audio to the browser's maker. `GET /api/voice/check?language=ta` shows whether it works. |
+| Whisper (Groq) | `GROQ_API_KEY` | A free Groq account. It only listens. Tamil is spoken by the built-in voice, and other languages by the device's own. Speech is sent to Groq and not stored here. The free plan allows about 200 answers a day for the whole site (100 for each of two models). When it is used up, or without a key, the browser's own recognition is used, which may send audio to the browser's maker. `GET /api/voice/check?language=ta` shows whether it works. |
 | BHASHINI | `BHASHINI_USER_ID`, `BHASHINI_API_KEY`, `BHASHINI_PIPELINE_ID` | An approved account. Adds translation, and speech for the languages Whisper does not cover. |
 | Claude | `ANTHROPIC_API_KEY` | For free-form speech. Without it, built-in rules handle common phrases. The default model needs 30-day data retention on the account. |
 | WhatsApp Cloud API | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` | An approved ticket template |

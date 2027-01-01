@@ -1,5 +1,6 @@
 import { language, type LanguageCode } from "@/domain/languages";
 import { inDevanagari } from "./borrow";
+import { clipName, hasClip } from "./clips";
 import type { LanguageService } from "./LanguageService";
 import { toWav } from "./MicrophoneController";
 import { rankVoices, sentences, speakable } from "./speakable";
@@ -43,22 +44,25 @@ export class SpeechSynthesisService {
     const start = () => { if (!begun && id === this.run) { begun = true; o.started?.(); } };
     for (let i = 0; i < parts.length; i++) {
       let r: Spoken = "failed";
-      if (engine === "server") {
+      const ready = lang === "ta" && hasClip(parts[i]);
+      if (ready || engine === "server") {
         try {
-          const sound = this.fetch(parts[i], lang, o);
-          // The next sentence is fetched while this one is heard, so there is no gap between them.
-          if (parts[i + 1]) void this.fetch(parts[i + 1], lang, o).catch(() => undefined);
-          const blob = await sound;
+          // A sentence recorded in advance starts at once. Meanwhile the voice on the server wakes up for the ones that are not.
+          if (ready && engine === "server") this.wake(lang, o);
+          const blob = await this.fetch(parts[i], lang, o);
           if (id !== this.run) return "stopped";
+          // The next sentence is fetched while this one is heard, so there is no gap between them.
+          if (parts[i + 1] && (engine === "server" || (lang === "ta" && hasClip(parts[i + 1])))) void this.fetch(parts[i + 1], lang, o).catch(() => undefined);
           start();
           r = await this.play(blob, parts[i], o.rate);
         } catch {
           if (id !== this.run) return "stopped";
           // The device's own voice says the rest, rather than leaving the passenger in silence.
-          this.langs.failed("speak");
+          if (!ready) this.langs.failed("speak");
           engine = this.langs.speak(lang);
         }
       }
+      if (r === "failed" && engine === "server" && ready) engine = this.langs.device(lang);
       if (r === "failed" && engine && engine !== "server") { start(); r = await this.viaBrowser(parts[i], lang, o, engine === "borrowed"); }
       // A language whose own voice turned out not to work may still have a neighbour's.
       if (r === "failed" && id === this.run && engine === "browser" && this.langs.speak(lang) === "borrowed") { engine = "borrowed"; r = await this.viaBrowser(parts[i], lang, o, true); }
@@ -115,10 +119,15 @@ export class SpeechSynthesisService {
     });
   }
 
+  private awake = false;
+  /** The first sentence after a quiet spell waits for the voice to load. One word, never heard, gets that over with early. */
+  private wake(lang: LanguageCode, o: SpeakOptions) { if (!this.awake) { this.awake = true; void this.fetch("சரி.", lang, o).catch(() => { this.awake = false; }); } }
   private fetch(text: string, lang: LanguageCode, o: SpeakOptions): Promise<Blob> {
     const key = `${lang}:${o.gender}:${text}`, hit = this.fetched.get(key);
     if (hit) return hit;
     const p = (async () => {
+      const clip = lang === "ta" && hasClip(text) ? await fetch(`/voice/ta/${clipName(text)}-${o.gender[0]}.mp3`, { signal: AbortSignal.timeout(6_000) }).catch(() => null) : null;
+      if (clip?.ok) return clip.blob();
       const r = await fetch("/api/voice/synthesize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, language: lang, gender: o.gender }), signal: AbortSignal.timeout(12_000) });
       if (!r.ok) throw new Error("synthesis failed");
       return r.blob();

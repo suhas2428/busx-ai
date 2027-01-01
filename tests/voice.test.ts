@@ -8,7 +8,7 @@ import { guessCity } from "@/domain/cities";
 import { db } from "@/lib/db";
 import { converse, openJourney } from "@/server/conversation";
 import { inDevanagari } from "@/voice/borrow";
-import { SpeechGate } from "@/voice/MicrophoneController";
+import { SpeechGate, clearer } from "@/voice/MicrophoneController";
 import { lastQuestion, rankVoices, speakable } from "@/voice/speakable";
 import { inDays, newUser } from "./helpers";
 
@@ -131,6 +131,14 @@ describe("a voice for every language", () => {
     const engine = new SpeechGate(); expect(Array.from({ length: 60 }, (_, i) => engine.hears(0.06 + (i % 3) * 0.01)).some(Boolean)).toBe(false);
     expect([0.25, 0.3, 0.28].map((x) => engine.hears(x))).toEqual([false, true, true]);
     const quiet = new SpeechGate(); quiet.hears(0.002); expect(quiet.hears(0.2)).toBe(false); expect(quiet.hears(0.002)).toBe(false); quiet.hears(0.05); expect(quiet.hears(0.05)).toBe(true);
+    // A soft voice is heard, and so is its quiet last syllable. Then silence ends the answer.
+    const soft = new SpeechGate(); soft.hears(0.001); expect([0.008, 0.008, 0.005, 0.001, 0.001].map((x) => soft.hears(x))).toEqual([false, true, true, false, false]);
+  });
+  it("makes a soft voice louder without the rumble of the engine", () => {
+    const wave = (hz: number, size: number) => Float32Array.from({ length: 16_000 }, (_, i) => size * Math.sin((2 * Math.PI * hz * i) / 16_000)), rms = (c: Float32Array) => Math.sqrt(c.reduce((a, x) => a + x * x, 0) / c.length);
+    const voice = clearer([wave(400, 0.08)], 16_000)[0]; expect(rms(voice)).toBeGreaterThan(0.5); expect(Math.max(...voice)).toBeLessThanOrEqual(0.86);
+    const both = wave(30, 0.08).map((x, i) => x + 0.08 * Math.sin((2 * Math.PI * 400 * i) / 16_000)); expect(rms(clearer([both], 16_000)[0])).toBeGreaterThan(0.35);
+    expect(clearer([new Float32Array(800)], 16_000)[0].every((x) => x === 0)).toBe(true);
   });
 });
 
@@ -185,6 +193,10 @@ describe("Whisper", () => {
     vi.resetModules(); vi.stubEnv("GROQ_API_KEY", ""); expect(await (await import("@/server/voice/whisper")).whisper.supports("asr", "ta")).toBe(false);
   });
   it("sends a hint short enough for every language", () => {
-    for (const l of Object.keys(PHRASES) as (keyof typeof PHRASES)[]) expect(w.hint(l).length, l).toBeLessThan(600);
+    for (const l of Object.keys(PHRASES) as (keyof typeof PHRASES)[]) for (const about of ["", "DATE", "TIME", "BUS_TYPE", "SEATS", "RESULTS", "PASSENGER", "PAYMENT"]) expect(w.hint(l, about).length, `${l} ${about}`).toBeLessThan(600);
+  });
+  it("tells Whisper which answers fit the question, but never to pay", () => {
+    expect(w.hint("ta", "DATE")).toContain("நாளை மறுநாள்"); expect(w.hint("ta", "SEATS")).toContain("ஜன்னல்"); expect(w.hint("ta", "SOURCE")).toContain("மதுரை");
+    for (const about of ["SUMMARY", "PAYMENT"]) expect(w.hint("ta", about)).not.toContain(PHRASES.ta!.payNow);
   });
 });

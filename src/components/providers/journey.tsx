@@ -165,7 +165,7 @@ export function JourneyProvider({ children }: { children: React.ReactNode }) {
       try {
         if (refused) throw Object.assign(new Error(refused), { mic: refused });
         setPhase("listening");
-        const h = await v.ears.listen(v.langs.listen(code), code, { interim: (t) => { if (mine()) { setInterim(t); setNotice(null); } }, thinking: () => { if (mine()) setPhase("processing"); } }, digits || expect === "digits" ? 1800 : expect === "name" ? 1300 : 900, !now.current.journey?.context.languageSet);
+        const h = await v.ears.listen(v.langs.listen(code), code, { interim: (t) => { if (mine()) { setInterim(t); setNotice(null); } }, thinking: () => { if (mine()) setPhase("processing"); } }, digits || expect === "digits" ? 1800 : expect === "name" ? 1300 : 900, !now.current.journey?.context.languageSet, now.current.journey?.reply.step);
         if (!mine()) return;
         v.mic.close(); setInterim(""); setNotice(null);
         if (expect === "digits") {

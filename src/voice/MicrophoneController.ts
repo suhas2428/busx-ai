@@ -65,7 +65,7 @@ export class MicrophoneController {
     const start = last;
     try {
       return await new Promise<string | null>((resolve) => {
-        const end = (keep: boolean) => resolve(keep ? toWav(chunks, ctx.sampleRate) : null);
+        const end = (keep: boolean) => resolve(keep ? toWav(clearer(chunks, ctx.sampleRate), ctx.sampleRate) : null);
         // No sound data at all means the microphone never started.
         dead = setTimeout(() => { if (!chunks.length) end(false); }, limits.waitMs + 1000);
         signal.addEventListener("abort", () => end(false), { once: true });
@@ -93,16 +93,28 @@ export class MicrophoneController {
   }
 }
 
+/** Takes out the low rumble of an engine, and makes a soft or distant voice as loud as a near one, so the listener gets every word. */
+export function clearer(chunks: Float32Array[], rate: number): Float32Array[] {
+  const k = Math.exp((-2 * Math.PI * 90) / rate);
+  let before = 0, out = 0, peak = 0;
+  const clean = chunks.map((c) => c.map((x) => { out = k * (out + x - before); before = x; peak = Math.max(peak, Math.abs(out)); return out; }));
+  const gain = peak > 0 ? Math.min(12, 0.85 / peak) : 1;
+  return clean.map((c) => c.map((x) => x * gain));
+}
+
 /** Tells a voice from the room. A bus engine is loud but steady, so the quietest moment of the last two seconds is taken as the room. */
 export class SpeechGate {
   private recent: number[] = [];
   private loud = 0;
+  private talking = false;
   hears(rms: number): boolean {
     this.recent.push(rms);
     if (this.recent.length > 48) this.recent.shift();
     // A click or a bump is over in one block. Speech is not.
-    this.loud = rms > Math.max(0.01, Math.min(...this.recent) * 2.5) ? this.loud + 1 : 0;
-    return this.loud >= 2;
+    // Once someone is talking, softer sounds count too: Tamil words often end in a whisper.
+    const room = Math.min(...this.recent);
+    this.loud = rms > (this.talking ? Math.max(0.004, room * 1.8) : Math.max(0.006, room * 2.5)) ? this.loud + 1 : 0;
+    return (this.talking ||= this.loud >= 2) && this.loud >= 1;
   }
 }
 

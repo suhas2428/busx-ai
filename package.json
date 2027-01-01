@@ -16,6 +16,7 @@
     "test:e2e": "playwright test",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "voice:clips": "tsx scripts/tamil-clips.ts",
     "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
     "postinstall": "prisma generate",
     "vercel-build": "node scripts/vercel-build.mjs"
@@ -50,6 +51,7 @@
     "framer-motion": "^15.0.4",
     "lucide-react": "^1.97.0",
     "next": "^16.5.3",
+    "onnxruntime-node": "^1.31.1",
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
     "react": "^19.3.1",

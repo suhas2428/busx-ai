@@ -41,7 +41,8 @@ export class LanguageService {
     const own = this.device(code);
     return this.server?.get(code)?.speak && (!own || Date.now() > this.rest.speak) ? "server" : own;
   }
-  private device(code: LanguageCode): Engine {
+  /** The voice this device has of its own. */
+  device(code: LanguageCode): Engine {
     if (typeof speechSynthesis === "undefined") return null;
     // Phones often list no voices until something is spoken, yet still speak when given only a language.
     if (!this.mute.has(code) && (this.voices(code).length || !speechSynthesis.getVoices().length)) return "browser";

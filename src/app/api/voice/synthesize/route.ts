@@ -5,7 +5,7 @@ import { rateLimit, route } from "@/lib/http";
 import { speechFor } from "@/server/voice";
 
 export const maxDuration = 30;
-const body = z.object({ language: z.enum(LANGUAGE_CODES), text: z.string().trim().min(1).max(1500), gender: z.enum(["male", "female"]).default("female") });
+const body = z.object({ language: z.enum(LANGUAGE_CODES), text: z.string().trim().min(1).max(600), gender: z.enum(["male", "female"]).default("female") });
 export const POST = route({ access: "guest", body, limit: 120 }, async ({ body }) => {
   const p = await speechFor("tts", body.language);
   if (!p) throw unavailable("Speech");
